@@ -23,7 +23,30 @@ export const normalizeToLineBreakHtml = (value: string) => {
   next = decodeHtmlEntities(next);
   const lines = next
     .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  return lines.join('<br>');
+    .map((line) => line.trimEnd());
+  const collapsed: string[] = [];
+  let emptyCount = 0;
+  lines.forEach((line) => {
+    const isEmpty = line.trim().length === 0;
+    if (isEmpty) {
+      emptyCount += 1;
+      if (emptyCount <= 1) {
+        collapsed.push('');
+      }
+      return;
+    }
+    emptyCount = 0;
+    collapsed.push(line);
+  });
+  return collapsed.join('<br>');
+};
+
+export const formatHtmlForDisplay = (value: string) => {
+  if (!value) return '';
+  const decoded = decodeHtmlEntities(value);
+  const hasTags = /<[^>]+>/.test(decoded);
+  if (!hasTags && decoded.includes('\n')) {
+    return decoded.replace(/\r?\n/g, '<br>');
+  }
+  return decoded;
 };

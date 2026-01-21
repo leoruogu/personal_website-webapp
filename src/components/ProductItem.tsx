@@ -1,6 +1,6 @@
 import { ExternalLink } from 'lucide-react';
 import { fallbackFromDates } from '../lib/time';
-import { decodeHtmlEntities } from '../lib/html';
+import { formatHtmlForDisplay } from '../lib/html';
 
 interface ProductItemProps {
   company: string;
@@ -63,7 +63,7 @@ export function ProductItem({
           {/* Description */}
           <p
             className="text-xs text-stone-600 leading-relaxed max-w-xl"
-            dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(description) }}
+            dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
           />
         </div>
 

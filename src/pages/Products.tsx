@@ -4,7 +4,7 @@ import { PROJECT_TYPES } from '../lib/constants';
 import { fetchProjects } from '../lib/data';
 import { mapProjectToProductItem } from '../lib/mappers';
 import { supabase } from '../lib/supabase';
-import { decodeHtmlEntities } from '../lib/html';
+import { formatHtmlForDisplay } from '../lib/html';
 
 export function Products() {
   const [rows, setRows] = useState<any[]>([]);
@@ -72,7 +72,7 @@ export function Products() {
         </h1>
         <p
           className="text-sm text-stone-600 leading-relaxed max-w-2xl"
-          dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(description) }}
+          dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
         />
       </section>
 

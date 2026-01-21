@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Linkedin, Mail } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { decodeHtmlEntities } from '../lib/html';
+import { formatHtmlForDisplay } from '../lib/html';
 
 interface EducationItem {
   degree: string;
@@ -99,7 +99,7 @@ export function Home() {
             <p
               className="text-sm text-stone-600 leading-relaxed"
               dangerouslySetInnerHTML={{
-                __html: decodeHtmlEntities(
+                __html: formatHtmlForDisplay(
                   homeData.bioDescription ||
                     'I build companies, invest in exceptional founders, and create things that matter. Currently exploring the intersection of technology, design, and human experience.'
                 )
@@ -121,7 +121,7 @@ export function Home() {
               <span className="mt-[0.4rem] inline-block h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden="true" />
               <p
                 className="flex-1 text-stone-600 leading-relaxed text-[13px] work-item"
-                dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(item) }}
+                dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(item) }}
               />
             </div>
           ))}
@@ -141,9 +141,9 @@ export function Home() {
               <h3 className="font-medium text-base text-stone-900 mb-0.5 text-[14px]">{item.degree}</h3>
               <p className="text-sm text-stone-600 italic text-[12px]">{item.school}</p>
               <p className="text-xs text-stone-500 mt-1">{item.year}</p>
-              <p
+              <div
                 className="text-xs text-stone-600 mt-2 leading-relaxed max-w-lg"
-                dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(item.description ?? '') }}
+                dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(item.description ?? '') }}
               />
             </div>
           ))}

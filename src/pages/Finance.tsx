@@ -3,7 +3,7 @@ import { TimelineItem } from '../components/TimelineItem';
 import { EXPERIENCE_CATEGORIES } from '../lib/constants';
 import { fetchExperiences } from '../lib/data';
 import { supabase } from '../lib/supabase';
-import { decodeHtmlEntities } from '../lib/html';
+import { formatHtmlForDisplay } from '../lib/html';
 
 export function Finance() {
   const [rows, setRows] = useState<any[]>([]);
@@ -84,7 +84,7 @@ export function Finance() {
         </h1>
         <p
           className="text-sm text-stone-600 leading-relaxed max-w-2xl"
-          dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(description) }}
+          dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
         />
       </section>
 

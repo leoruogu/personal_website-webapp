@@ -4,7 +4,7 @@ import Masonry from 'react-responsive-masonry';
 import { X } from 'lucide-react';
 import { WorldMapPixel } from '../components/WorldMapPixel';
 import { supabase } from '../lib/supabase';
-import { decodeHtmlEntities } from '../lib/html';
+import { formatHtmlForDisplay } from '../lib/html';
 
 interface Photo {
   id: string;
@@ -186,7 +186,7 @@ export function Photography() {
         </h1>
         <p
           className="text-sm text-stone-400 leading-relaxed max-w-2xl mb-6"
-          dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(description) }}
+          dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
         />
 
         {/* Filters Row */}

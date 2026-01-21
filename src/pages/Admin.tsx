@@ -4,7 +4,7 @@ import { RichTextEditor } from '../components/RichTextEditor';
 import { ImageUploader } from '../components/ImageUploader';
 import { EXPERIENCE_CATEGORIES, PROJECT_TYPES } from '../lib/constants';
 import { supabase } from '../lib/supabase';
-import { decodeHtmlEntities, normalizeToLineBreakHtml } from '../lib/html';
+import { formatHtmlForDisplay, normalizeToLineBreakHtml } from '../lib/html';
 
 type Section = 'home' | 'products' | 'finance' | 'other-things' | 'fine-arts' | 'photography';
 
@@ -795,7 +795,7 @@ function ProductsEditor({ onSave }: { onSave: () => void }) {
                           <div className="font-mono text-sm mb-1">{product.name || '[UNTITLED]'}</div>
                           <div
                             className="text-xs text-gray-600 mb-1"
-                            dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(product.description || 'No description') }}
+                            dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(product.description || 'No description') }}
                           />
                           <div className="text-xs font-mono text-gray-500">
                             {product.status && <span>STATUS: {product.status}</span>}
@@ -1206,7 +1206,7 @@ function FinanceEditor({ onSave }: { onSave: () => void }) {
                       </div>
                       <div
                         className="text-xs text-gray-600 mt-2"
-                        dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(exp.description || 'No description') }}
+                        dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(exp.description || 'No description') }}
                       />
                     </div>
                     <button
@@ -1629,7 +1629,7 @@ function OtherThingsEditor({ onSave }: { onSave: () => void }) {
                           <div className="font-mono text-sm mb-1">{project.name || '[UNTITLED]'}</div>
                           <div
                             className="text-xs text-gray-600 mb-1"
-                            dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(project.description || 'No description') }}
+                            dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(project.description || 'No description') }}
                           />
                           <div className="text-xs font-mono text-gray-500">
                             {project.status && <span>STATUS: {project.status}</span>}

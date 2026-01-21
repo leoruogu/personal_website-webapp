@@ -61,6 +61,12 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
     handleInput();
   };
 
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    execCommand('insertHTML', '<br>');
+  };
+
   const handleAddLink = () => {
     saveSelection();
     const selection = window.getSelection();
@@ -170,6 +176,7 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
         ref={editorRef}
         contentEditable
         onInput={handleInput}
+        onKeyDown={handleKeyDown}
         onMouseUp={saveSelection}
         onKeyUp={saveSelection}
         className="px-2 py-2 focus:outline-none min-h-[100px] max-h-[400px] overflow-y-auto bg-white"

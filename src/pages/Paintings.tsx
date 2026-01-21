@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Masonry from 'react-responsive-masonry';
 import { supabase } from '../lib/supabase';
-import { decodeHtmlEntities } from '../lib/html';
+import { formatHtmlForDisplay } from '../lib/html';
 
 interface Painting {
   id: string;
@@ -99,7 +99,7 @@ export function Paintings() {
         </h1>
         <p
           className="text-sm text-stone-600 leading-relaxed max-w-2xl"
-          dangerouslySetInnerHTML={{ __html: decodeHtmlEntities(description) }}
+          dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
         />
       </section>
 
