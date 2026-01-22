@@ -12,7 +12,9 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
   const [showLinkPrompt, setShowLinkPrompt] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [showFontSize, setShowFontSize] = useState(false);
+  const [showLineHeight, setShowLineHeight] = useState(false);
   const [textColor, setTextColor] = useState('#000000');
+  const [lineHeight, setLineHeight] = useState<string>('');
   const savedSelection = useRef<Range | null>(null);
 
   useEffect(() => {
@@ -124,6 +126,41 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
     execCommand('foreColor', nextColor);
   };
 
+  const applyLineHeight = (value: string) => {
+    if (!editorRef.current) return;
+    const nextValue = value === 'normal' ? '' : value;
+    setLineHeight(nextValue);
+    saveSelection();
+
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0);
+      if (!selection.isCollapsed && editorRef.current.contains(range.commonAncestorContainer)) {
+        const wrapper = document.createElement('span');
+        wrapper.style.lineHeight = value;
+        try {
+          range.surroundContents(wrapper);
+        } catch {
+          const contents = range.extractContents();
+          wrapper.appendChild(contents);
+          range.insertNode(wrapper);
+        }
+        selection.removeAllRanges();
+        const newRange = document.createRange();
+        newRange.selectNodeContents(wrapper);
+        newRange.collapse(false);
+        selection.addRange(newRange);
+        handleInput();
+        setShowLineHeight(false);
+        return;
+      }
+    }
+
+    editorRef.current.style.lineHeight = value;
+    handleInput();
+    setShowLineHeight(false);
+  };
+
   const sanitizeHtml = (html: string) => {
     const parser = new DOMParser();
     const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
@@ -162,9 +199,13 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
           });
         } else if (element.tagName === 'SPAN') {
           const color = element.style.color;
+          const lineHeightValue = element.style.lineHeight;
           element.removeAttribute('style');
           if (color) {
             element.style.color = color;
+          }
+          if (lineHeightValue) {
+            element.style.lineHeight = lineHeightValue;
           }
         } else {
           Array.from(element.attributes).forEach((attr) => {
@@ -264,6 +305,32 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
 
         <div className="w-px h-4 bg-gray-400 mx-1" />
 
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowLineHeight(!showLineHeight)}
+            onMouseDown={(e) => e.preventDefault()}
+            className="px-2 py-1 bg-gray-100 border border-gray-400 hover:bg-white text-xs font-mono"
+            title="Line Height"
+          >
+            LINE
+          </button>
+          {showLineHeight && (
+            <div className="absolute top-full left-0 mt-1 bg-white border-2 border-gray-400 z-10">
+              {['normal', '1', '1.15', '1.3', '1.5', '1.75', '2'].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => applyLineHeight(value)}
+                  className="block w-full px-3 py-1 text-left hover:bg-gray-200 text-xs font-mono border-b border-gray-300"
+                >
+                  {value === 'normal' ? 'Reset' : value}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* List buttons removed per request */}
       </div>
 
@@ -276,7 +343,7 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
         onMouseUp={saveSelection}
         onKeyUp={saveSelection}
         className="px-2 py-2 focus:outline-none min-h-[100px] max-h-[400px] overflow-y-auto bg-white"
-        style={{ minHeight: `${rows * 1.5}rem` }}
+        style={{ minHeight: `${rows * 1.5}rem`, lineHeight: lineHeight || undefined }}
         data-placeholder={placeholder}
       />
 
