@@ -23,26 +23,48 @@ export function Home() {
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
-      const { data, error } = await supabase
-        .from('home')
-        .select('id,bio_title,bio_description,work,education')
-        .limit(1)
-        .maybeSingle();
-      if (!isMounted) return;
-      if (error) {
-        setError(error.message);
-        setLoading(false);
-        return;
-      }
-      if (data) {
-        setHomeData({
-          bioTitle: (data as any).bio_title ?? '',
-          bioDescription: (data as any).bio_description ?? '',
-          work: Array.isArray((data as any).work) ? (data as any).work : undefined,
-          education: Array.isArray((data as any).education) ? (data as any).education : undefined
+      const withTimeout = <T,>(promise: PromiseLike<T>, ms: number) =>
+        new Promise<T>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
+          Promise.resolve(promise)
+            .then((value) => {
+              clearTimeout(timer);
+              resolve(value);
+            })
+            .catch((err) => {
+              clearTimeout(timer);
+              reject(err);
+            });
         });
+
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+            .from('home')
+            .select('id,bio_title,bio_description,work,education')
+            .limit(1)
+            .maybeSingle(),
+          10000
+        );
+        if (!isMounted) return;
+        if (error) {
+          setError(error.message);
+          return;
+        }
+        if (data) {
+          setHomeData({
+            bioTitle: (data as any).bio_title ?? '',
+            bioDescription: (data as any).bio_description ?? '',
+            work: Array.isArray((data as any).work) ? (data as any).work : undefined,
+            education: Array.isArray((data as any).education) ? (data as any).education : undefined
+          });
+        }
+      } catch (err: any) {
+        if (!isMounted) return;
+        setError(err?.message ?? String(err));
+      } finally {
+        if (isMounted) setLoading(false);
       }
-      setLoading(false);
     };
 
     load();

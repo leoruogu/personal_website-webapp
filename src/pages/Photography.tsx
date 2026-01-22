@@ -31,10 +31,10 @@ export function Photography() {
   const [descLoading, setDescLoading] = useState(true);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
   const pageSize = 10;
-  const withTimeout = <T,>(promise: Promise<T>, ms: number) =>
+  const withTimeout = <T,>(promise: PromiseLike<T>, ms: number) =>
     new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
-      promise
+      Promise.resolve(promise)
         .then((value) => {
           clearTimeout(timer);
           resolve(value);

@@ -27,10 +27,10 @@ export function FineArts() {
   const [initialLayoutReady, setInitialLayoutReady] = useState(false);
   const [columnCount, setColumnCount] = useState(3);
   const pageSize = 10;
-  const withTimeout = <T,>(promise: Promise<T>, ms: number) =>
+  const withTimeout = <T,>(promise: PromiseLike<T>, ms: number) =>
     new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
-      promise
+      Promise.resolve(promise)
         .then((value) => {
           clearTimeout(timer);
           resolve(value);
