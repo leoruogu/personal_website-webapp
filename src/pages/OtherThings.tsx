@@ -76,37 +76,41 @@ export function OtherThings() {
         />
       </section>
 
-      <div className="relative">
-        {/* Left Side Menu */}
-        <div className="hidden lg:block fixed left-8 top-1/2 -translate-y-1/2 z-10">
-          <nav className="space-y-4">
-            {nav.map((n) => (
-              <a
-                key={n.slug}
-                href={`#${n.slug}`}
-                className="block text-xs text-stone-400 hover:text-stone-900 transition-colors"
-              >
-                {n.label}
-              </a>
-            ))}
-          </nav>
-        </div>
-
-        {/* Projects List */}
-        <section className="max-w-2xl mx-auto px-8 lg:px-16 pt-8 pb-16">
-          {error ? (
-            <p className="text-sm text-red-600 mb-6">
-              {error}
-            </p>
-          ) : null}
-          <div>
-            {items.map((item, idx) => (
-              <div key={nav[idx]?.slug ?? idx} id={nav[idx]?.slug ?? `item-${idx}`}>
-                <ProductItem {...item} isLast={idx === items.length - 1} />
-              </div>
-            ))}
+      <div className="max-w-6xl mx-auto px-8 lg:px-16 pt-8 pb-16">
+        <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-12">
+          {/* Left Side Menu */}
+          <div className="hidden lg:block">
+            <div className="sticky top-24">
+              <nav className="space-y-4 max-h-[70vh] overflow-y-auto pr-2">
+                {nav.map((n) => (
+                  <a
+                    key={n.slug}
+                    href={`#${n.slug}`}
+                    className="block text-xs text-stone-400 hover:text-stone-900 transition-colors leading-snug"
+                  >
+                    {n.label}
+                  </a>
+                ))}
+              </nav>
+            </div>
           </div>
-        </section>
+
+          {/* Projects List */}
+          <section className="max-w-2xl">
+            {error ? (
+              <p className="text-sm text-red-600 mb-6">
+                {error}
+              </p>
+            ) : null}
+            <div>
+              {items.map((item, idx) => (
+                <div key={nav[idx]?.slug ?? idx} id={nav[idx]?.slug ?? `item-${idx}`}>
+                  <ProductItem {...item} isLast={idx === items.length - 1} />
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );
