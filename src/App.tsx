@@ -14,15 +14,42 @@ import { FineArts } from "./pages/FineArts";
 import { PhotoDetail } from "./pages/PhotoDetail";
 import { Photography } from "./pages/Photography";
 import { Products } from "./pages/Products";
+import { supabase } from "./lib/supabase";
 
 function Footer() {
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   useEffect(() => {
+    const mergeLastUpdated = (value: string | null) => {
+      if (!value) return;
+      setLastUpdated((prev) => {
+        if (!prev) return value;
+        return new Date(value).getTime() > new Date(prev).getTime() ? value : prev;
+      });
+    };
+
     const readLastUpdated = () => {
-      setLastUpdated(localStorage.getItem("admin_last_updated"));
+      mergeLastUpdated(localStorage.getItem("admin_last_updated"));
     };
     readLastUpdated();
+
+    const loadFromDatabase = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("page_content")
+          .select("updated_at")
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (!error && data?.updated_at) {
+          mergeLastUpdated(String(data.updated_at));
+        }
+      } catch {
+        // Swallow errors so the footer doesn't block rendering.
+      }
+    };
+    loadFromDatabase();
+
     const handleStorage = (event: StorageEvent) => {
       if (event.key === "admin_last_updated") {
         readLastUpdated();

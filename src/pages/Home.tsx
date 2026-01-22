@@ -84,6 +84,9 @@ export function Home() {
     );
   }
 
+  const displayTitle = homeData.bioTitle || '';
+  const displayDescription = homeData.bioDescription || '';
+
   return (
     <div className="min-h-screen">
       {/* Hero Section - Compact */}
@@ -119,21 +122,26 @@ export function Home() {
 
           {/* Hero Text */}
           <div className="space-y-3 flex-1">
-            <h1 className="text-xl md:text-2xl font-semibold text-stone-900 tracking-tight">
-              {homeData.bioTitle || 'Builder, Investor, Creative'}
-            </h1>
-            <p
-              className="text-sm text-stone-600 leading-relaxed"
-              dangerouslySetInnerHTML={{
-                __html: formatHtmlForDisplay(
-                  homeData.bioDescription ||
-                    'I build companies, invest in exceptional founders, and create things that matter. Currently exploring the intersection of technology, design, and human experience.'
-                )
-              }}
-            />
+            {displayTitle ? (
+              <h1 className="text-xl md:text-2xl font-semibold text-stone-900 tracking-tight">
+                {displayTitle}
+              </h1>
+            ) : null}
+            {displayDescription ? (
+              <p
+                className="text-sm text-stone-600 leading-relaxed"
+                dangerouslySetInnerHTML={{
+                  __html: formatHtmlForDisplay(displayDescription)
+                }}
+              />
+            ) : null}
           </div>
         </div>
-        {error ? <p className="text-xs text-red-600">{error}</p> : null}
+        {error ? (
+          <p className="text-xs text-red-600">
+            Oh no! This website is down, please come back later to check it out :(
+          </p>
+        ) : null}
       </section>
 
       {/* Current & Recent Work */}
