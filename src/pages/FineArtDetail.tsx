@@ -42,7 +42,7 @@ export function FineArtDetail() {
         year: data.year ?? '',
         medium: data.medium ?? '',
         dimensions: data.dimensions ?? '',
-        imageUrl: data.image_url ?? data.imageUrl ?? ''
+        imageUrl: data.image_url ?? ''
       });
       setLoading(false);
     };

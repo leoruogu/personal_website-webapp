@@ -38,7 +38,7 @@ export function PhotoDetail() {
       setPhoto({
         id: data.id,
         title: data.title ?? '',
-        imageUrl: data.image_url ?? data.imageUrl ?? '',
+        imageUrl: data.image_url ?? '',
         category: data.category ?? '',
         album: data.album ?? '',
         location: data.location ?? '',
