@@ -13,6 +13,7 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
   const [showLinkPrompt, setShowLinkPrompt] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [showFontSize, setShowFontSize] = useState(false);
+  const [textColor, setTextColor] = useState('#000000');
   const savedSelection = useRef<Range | null>(null);
 
   useEffect(() => {
@@ -33,7 +34,14 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
 
   const handleInput = () => {
     if (editorRef.current) {
-      onChange(editorRef.current.innerHTML);
+      const rawHtml = editorRef.current.innerHTML;
+      const sanitized = sanitizeHtml(rawHtml);
+      if (sanitized !== rawHtml) {
+        saveSelection();
+        editorRef.current.innerHTML = sanitized;
+        restoreSelection();
+      }
+      onChange(sanitized);
     }
   };
 
@@ -64,7 +72,22 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
-    execCommand('insertHTML', '<br>');
+    editorRef.current?.focus();
+    saveSelection();
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0);
+      const br = document.createElement('br');
+      range.deleteContents();
+      range.insertNode(br);
+      range.setStartAfter(br);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      handleInput();
+      return;
+    }
+    execCommand('insertLineBreak');
   };
 
   const handleAddLink = () => {
@@ -94,6 +117,68 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
   const changeFontSize = (size: string) => {
     execCommand('fontSize', size);
     setShowFontSize(false);
+  };
+
+  const handleColorChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const nextColor = event.target.value;
+    setTextColor(nextColor);
+    execCommand('foreColor', nextColor);
+  };
+
+  const sanitizeHtml = (html: string) => {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
+    const container = doc.body.firstElementChild as HTMLElement | null;
+    if (!container) return html;
+
+    const allowedTags = new Set(['B', 'I', 'U', 'BR', 'DIV', 'P', 'SPAN', 'A', 'FONT']);
+
+    const sanitizeNode = (node: Node) => {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const element = node as HTMLElement;
+        if (!allowedTags.has(element.tagName)) {
+          const parent = element.parentNode;
+          while (element.firstChild) {
+            parent?.insertBefore(element.firstChild, element);
+          }
+          parent?.removeChild(element);
+          return;
+        }
+
+        if (element.tagName === 'A') {
+          const href = element.getAttribute('href');
+          Array.from(element.attributes).forEach((attr) => {
+            if (!['href', 'target', 'rel'].includes(attr.name)) {
+              element.removeAttribute(attr.name);
+            }
+          });
+          if (href) {
+            element.setAttribute('href', href);
+          }
+        } else if (element.tagName === 'FONT') {
+          Array.from(element.attributes).forEach((attr) => {
+            if (!['color', 'size'].includes(attr.name)) {
+              element.removeAttribute(attr.name);
+            }
+          });
+        } else if (element.tagName === 'SPAN') {
+          const color = element.style.color;
+          element.removeAttribute('style');
+          if (color) {
+            element.style.color = color;
+          }
+        } else {
+          Array.from(element.attributes).forEach((attr) => {
+            element.removeAttribute(attr.name);
+          });
+        }
+      }
+
+      Array.from(node.childNodes).forEach(sanitizeNode);
+    };
+
+    sanitizeNode(container);
+    return container.innerHTML;
   };
 
   return (
@@ -165,6 +250,18 @@ export function RichTextEditor({ value, onChange, placeholder, rows = 4 }: RichT
         >
           LINK
         </button>
+
+        <div className="flex items-center gap-2 px-2 py-1 bg-gray-100 border border-gray-400">
+          <span className="text-xs font-mono">COLOR</span>
+          <input
+            type="color"
+            value={textColor}
+            onChange={handleColorChange}
+            onMouseDown={(e) => e.preventDefault()}
+            className="h-4 w-4 border border-gray-400 p-0 bg-transparent"
+            aria-label="Text color"
+          />
+        </div>
 
         <div className="w-px h-4 bg-gray-400 mx-1" />
 

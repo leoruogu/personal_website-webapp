@@ -73,14 +73,14 @@ export function Navigation() {
             </Link>
 
             <Link
-              to="/finance"
+              to="/career"
               className={`text-xs transition-colors ${
-                isActive('/finance') 
-                  ? 'text-stone-900 font-medium' 
+                isActive('/career')
+                  ? 'text-stone-900 font-medium'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
-              Finance
+              Career
             </Link>
 
             <Link
@@ -125,7 +125,7 @@ export function Navigation() {
               {artsOpen && (
                 <div className="absolute top-full left-1/2 -translate-x-1/2 md:left-0 md:translate-x-0 mt-2 bg-white border border-stone-200 rounded-lg shadow-lg py-2 min-w-[160px]">
                   <Link
-                    to="/arts/paintings"
+                    to="/arts/fine-arts"
                     className="block px-4 py-2 text-xs text-stone-600 hover:text-stone-900 hover:bg-stone-50 transition-colors"
                   >
                     Fine Arts

@@ -27,6 +27,7 @@ export function Photography() {
   const [loading, setLoading] = useState(true);
   const [description, setDescription] = useState('');
   const [descLoading, setDescLoading] = useState(true);
+  const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
 
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [error, setError] = useState('');
@@ -169,25 +170,38 @@ export function Photography() {
       })
     : [];
 
-  if (loading || descLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-stone-300 bg-black">
-        Loading...
-      </div>
-    );
-  }
+  const markLoaded = (id: string) => {
+    setLoadedMap((prev) => ({ ...prev, [id]: true }));
+  };
 
   return (
     <div className="min-h-screen bg-black">
+      <style>{`
+        @keyframes loading-dots {
+          0% { width: 0; }
+          100% { width: 1.2em; }
+        }
+        .loading-dots {
+          display: inline-block;
+          overflow: hidden;
+          vertical-align: bottom;
+          width: 0;
+          animation: loading-dots 1s steps(4, end) infinite;
+        }
+      `}</style>
       {/* Header */}
       <section className="max-w-5xl mx-auto px-6 lg:px-12 pt-8 pb-8 border-b border-stone-700">
         <h1 className="text-xl font-semibold text-white mb-4 tracking-tight">
           Photography
         </h1>
-        <p
-          className="text-sm text-stone-400 leading-relaxed max-w-2xl mb-6"
-          dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
-        />
+        {descLoading ? (
+          <div className="h-4 w-80 bg-stone-800 animate-pulse rounded mb-6" />
+        ) : (
+          <p
+            className="text-sm text-stone-400 leading-relaxed max-w-2xl mb-6"
+            dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
+          />
+        )}
 
         {/* Filters Row */}
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
@@ -301,7 +315,11 @@ export function Photography() {
       {/* Gallery */}
       <section className="max-w-7xl mx-auto px-6 lg:px-12 py-8">
         {error ? <p className="text-sm text-red-400 mb-4">{error}</p> : null}
-        {viewMode === 'masonry' ? (
+        {loading ? (
+          <div className="text-sm text-stone-400 flex items-center justify-center py-20">
+            Loading<span className="loading-dots">...</span>
+          </div>
+        ) : viewMode === 'masonry' ? (
           <Masonry columnsCountBreakPoints={{350: 2, 768: 3}} gutter="24px">
             {filteredPhotos.map((photo) => (
               <div
@@ -309,10 +327,20 @@ export function Photography() {
                 onClick={() => handlePhotoClick(photo)}
                 className="group relative cursor-pointer overflow-hidden rounded-lg"
               >
+                {!loadedMap[photo.id] ? (
+                  <div className="absolute inset-0 bg-stone-900 text-stone-400 text-xs flex items-center justify-center">
+                    Loading<span className="loading-dots">...</span>
+                  </div>
+                ) : null}
                 <img
                   src={photo.imageUrl}
                   alt={photo.title}
-                  className="w-full h-auto transition-transform duration-500 group-hover:scale-105 select-none"
+                  loading="lazy"
+                  decoding="async"
+                  fetchPriority="low"
+                  className={`w-full h-auto transition-transform duration-500 group-hover:scale-105 select-none ${loadedMap[photo.id] ? 'opacity-100' : 'opacity-0'}`}
+                  onLoad={() => markLoaded(photo.id)}
+                  onError={() => markLoaded(photo.id)}
                   draggable={false}
                   onContextMenu={(e) => e.preventDefault()}
                 />
@@ -370,11 +398,21 @@ export function Photography() {
                               transform: `rotate(${(photoIndex - 1) * 5}deg)`
                             }}
                           >
-                            <div className="w-16 h-16 md:w-20 md:h-20 rounded-lg overflow-hidden border-2 border-white shadow-2xl">
+                            <div className="w-16 h-16 md:w-20 md:h-20 rounded-lg overflow-hidden border-2 border-white shadow-2xl relative">
+                              {!loadedMap[photo.id] ? (
+                                <div className="absolute inset-0 bg-stone-900 text-stone-400 text-[10px] flex items-center justify-center">
+                                  Loading<span className="loading-dots">...</span>
+                                </div>
+                              ) : null}
                               <img
                                 src={photo.imageUrl}
                                 alt={photo.title}
-                                className="w-full h-full object-cover select-none"
+                                loading="lazy"
+                                decoding="async"
+                                fetchPriority="low"
+                                className={`w-full h-full object-cover select-none ${loadedMap[photo.id] ? 'opacity-100' : 'opacity-0'}`}
+                                onLoad={() => markLoaded(photo.id)}
+                                onError={() => markLoaded(photo.id)}
                                 draggable={false}
                                 onContextMenu={(e) => e.preventDefault()}
                               />
@@ -433,10 +471,20 @@ export function Photography() {
                           }}
                           className="group relative cursor-pointer overflow-hidden rounded-lg aspect-square"
                         >
+                          {!loadedMap[photo.id] ? (
+                            <div className="absolute inset-0 bg-stone-900 text-stone-400 text-[10px] flex items-center justify-center">
+                              Loading<span className="loading-dots">...</span>
+                            </div>
+                          ) : null}
                           <img
                             src={photo.imageUrl}
                             alt={photo.title}
-                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 select-none"
+                            loading="lazy"
+                            decoding="async"
+                            fetchPriority="low"
+                            className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 select-none ${loadedMap[photo.id] ? 'opacity-100' : 'opacity-0'}`}
+                            onLoad={() => markLoaded(photo.id)}
+                            onError={() => markLoaded(photo.id)}
                             draggable={false}
                             onContextMenu={(e) => e.preventDefault()}
                           />

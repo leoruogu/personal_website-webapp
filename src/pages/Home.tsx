@@ -61,17 +61,17 @@ export function Home() {
   return (
     <div className="min-h-screen">
       {/* Hero Section - Compact */}
-      <section className="max-w-2xl mx-auto px-8 lg:px-16 pt-16 pb-8">
-        <div className="flex flex-col md:flex-row items-center md:items-start text-center md:text-left gap-6 mb-8">
+      <section className="max-w-2xl mx-auto px-8 lg:px-16 pt-16 pb-4">
+        <div className="flex flex-col md:flex-row items-center md:items-start text-center md:text-left gap-6 mb-5">
           {/* Profile Picture */}
-          <div className="flex-shrink-0 flex flex-col items-center gap-4">
+          <div className="flex-shrink-0 flex flex-col items-center gap-3 md:w-36 mt-2">
             <img
               src="/profile.jpg"
               alt="Profile"
-              className="w-32 h-32 md:w-28 md:h-28 rounded-full object-cover"
+              className="w-32 h-32 md:w-28 md:h-28 rounded-full object-cover border border-black"
             />
             {/* Social Links */}
-            <div className="flex items-center gap-4">
+            <div className="flex w-32 md:w-28 items-center justify-center gap-4 mt-1">
               <a
                 href="https://www.linkedin.com/in/liuruogu/"
                 target="_blank"

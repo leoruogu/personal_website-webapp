@@ -4,5 +4,5 @@ export const PROJECT_TYPES = {
 } as const;
 
 export const EXPERIENCE_CATEGORIES = {
-  FINANCE: "finance",
+  CAREER: "career",
 } as const;

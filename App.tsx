@@ -1,13 +1,13 @@
 import { BrowserRouter as Router, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { Navigation } from './components/Navigation';
 import { Home } from './pages/Home';
-import { Finance } from './pages/Finance';
+import { Career } from './pages/Career';
 import { Products } from './pages/Products';
 import { OtherThings } from './pages/OtherThings';
 import { Photography } from './pages/Photography';
 import { PhotoDetail } from './pages/PhotoDetail';
-import { Paintings } from './pages/Paintings';
-import { PaintingDetail } from './pages/PaintingDetail';
+import { FineArts } from './pages/FineArts';
+import { FineArtDetail } from './pages/FineArtDetail';
 import { Admin } from './pages/Admin';
 import { useState } from 'react';
 import { Lock } from 'lucide-react';
@@ -109,11 +109,11 @@ export default function App() {
         <Navigation />
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/finance" element={<Finance />} />
+          <Route path="/career" element={<Career />} />
           <Route path="/products" element={<Products />} />
           <Route path="/other" element={<OtherThings />} />
-          <Route path="/arts/paintings" element={<Paintings />} />
-          <Route path="/arts/paintings/:id" element={<PaintingDetail />} />
+          <Route path="/arts/fine-arts" element={<FineArts />} />
+          <Route path="/arts/fine-arts/:id" element={<FineArtDetail />} />
           <Route path="/arts/photography" element={<Photography />} />
           <Route path="/arts/photography/:id" element={<PhotoDetail />} />
           <Route path="/admin" element={<Admin />} />

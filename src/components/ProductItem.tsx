@@ -69,7 +69,7 @@ export function ProductItem({
 
         {/* Logo */}
         {logo && (
-          <div className="flex-shrink-0 w-10 h-10 rounded bg-stone-100 overflow-hidden">
+          <div className="flex-shrink-0 w-14 h-14 rounded bg-stone-100 overflow-hidden">
             <img src={logo} alt={company} className="w-full h-full object-cover" />
           </div>
         )}

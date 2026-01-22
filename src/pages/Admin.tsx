@@ -6,7 +6,7 @@ import { EXPERIENCE_CATEGORIES, PROJECT_TYPES } from '../lib/constants';
 import { supabase } from '../lib/supabase';
 import { formatHtmlForDisplay, normalizeToLineBreakHtml } from '../lib/html';
 
-type Section = 'home' | 'products' | 'finance' | 'other-things' | 'fine-arts' | 'photography';
+type Section = 'home' | 'products' | 'career' | 'other-things' | 'fine-arts' | 'photography';
 
 const normalizeUrl = (url?: string | null) => {
   if (!url) return "";
@@ -55,6 +55,9 @@ export function Admin() {
   const showSaveMessage = () => {
     setSaveMessage('Saved successfully!');
     setTimeout(() => setSaveMessage(''), 3000);
+    const now = new Date().toISOString();
+    localStorage.setItem('admin_last_updated', now);
+    window.dispatchEvent(new Event('admin-last-updated'));
   };
 
   return (
@@ -87,7 +90,7 @@ export function Admin() {
                 {[
                   { id: 'home', label: 'HOME' },
                   { id: 'products', label: 'PRODUCTS' },
-                  { id: 'finance', label: 'FINANCE' },
+                  { id: 'career', label: 'CAREER' },
                   { id: 'other-things', label: 'OTHER THINGS' },
                   { id: 'fine-arts', label: 'FINE ARTS' },
                   { id: 'photography', label: 'PHOTOGRAPHY' },
@@ -117,7 +120,7 @@ export function Admin() {
 
             {activeSection === 'home' && <HomeEditor onSave={showSaveMessage} />}
             {activeSection === 'products' && <ProductsEditor onSave={showSaveMessage} />}
-            {activeSection === 'finance' && <FinanceEditor onSave={showSaveMessage} />}
+            {activeSection === 'career' && <CareerEditor onSave={showSaveMessage} />}
             {activeSection === 'other-things' && <OtherThingsEditor onSave={showSaveMessage} />}
             {activeSection === 'fine-arts' && <FineArtsEditor onSave={showSaveMessage} />}
             {activeSection === 'photography' && <PhotographyEditor onSave={showSaveMessage} />}
@@ -835,8 +838,8 @@ function ProductsEditor({ onSave }: { onSave: () => void }) {
   );
 }
 
-// Finance Editor Component
-function FinanceEditor({ onSave }: { onSave: () => void }) {
+// Career Editor Component
+function CareerEditor({ onSave }: { onSave: () => void }) {
   const [experiences, setExperiences] = useState<Array<{
     id?: number;
     title: string;
@@ -860,7 +863,7 @@ function FinanceEditor({ onSave }: { onSave: () => void }) {
       const { data, error } = await supabase
         .from('experiences')
         .select('*')
-        .eq('category', EXPERIENCE_CATEGORIES.FINANCE)
+        .eq('category', EXPERIENCE_CATEGORIES.CAREER)
         .order('order_index', { ascending: true });
 
       if (!isMounted) return;
@@ -894,7 +897,7 @@ function FinanceEditor({ onSave }: { onSave: () => void }) {
       const { data, error } = await supabase
         .from('page_content')
         .select('*')
-        .eq('page', 'finance')
+        .eq('page', 'career')
         .maybeSingle();
       if (!isMounted) return;
       if (error) {
@@ -918,7 +921,7 @@ function FinanceEditor({ onSave }: { onSave: () => void }) {
     setPageContentError('');
 
     const payload = {
-      page: 'finance',
+      page: 'career',
       description: pageDescription
     };
 
@@ -946,15 +949,16 @@ function FinanceEditor({ onSave }: { onSave: () => void }) {
 
     const existingPayload: Array<Record<string, unknown>> = [];
     const newPayload: Array<Record<string, unknown>> = [];
+    const list = Array.isArray(nextExperiences) ? nextExperiences : experiences;
 
-    nextExperiences.forEach((exp, index) => {
+    list.forEach((exp, index) => {
       const base = {
         title: exp.title,
         company: exp.company,
         location: exp.location || null,
         time: exp.time || null,
         description: exp.description || null,
-        category: EXPERIENCE_CATEGORIES.FINANCE,
+        category: EXPERIENCE_CATEGORIES.CAREER,
         order_index: index,
         is_active: exp.is_active,
       };
@@ -997,10 +1001,10 @@ function FinanceEditor({ onSave }: { onSave: () => void }) {
       await supabase
         .from('experiences')
         .delete()
-        .eq('category', EXPERIENCE_CATEGORIES.FINANCE)
+        .eq('category', EXPERIENCE_CATEGORIES.CAREER)
         .not('id', 'in', `(${formatIdList(ids)})`);
     } else {
-      await supabase.from('experiences').delete().eq('category', EXPERIENCE_CATEGORIES.FINANCE);
+      await supabase.from('experiences').delete().eq('category', EXPERIENCE_CATEGORIES.CAREER);
     }
 
     setEditingIndex(null);
@@ -1049,7 +1053,7 @@ function FinanceEditor({ onSave }: { onSave: () => void }) {
   return (
     <div className="bg-white border-2 border-gray-400 p-3">
       <div className="bg-gray-300 border border-gray-400 px-2 py-1 mb-3 -m-3 mb-3 flex items-center justify-between">
-        <span className="font-mono text-xs">FINANCE EDITOR</span>
+        <span className="font-mono text-xs">CAREER EDITOR</span>
         <button
           onClick={addExperience}
           className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
@@ -1180,7 +1184,7 @@ function FinanceEditor({ onSave }: { onSave: () => void }) {
                   </div>
                   <div className="flex gap-2 pt-2">
                     <button
-                      onClick={handleSave}
+                      onClick={() => handleSave()}
                       className="bg-gray-300 border border-gray-600 px-3 py-1 text-xs font-mono hover:bg-gray-400"
                       disabled={saving}
                     >
@@ -1692,7 +1696,7 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
     let isMounted = true;
     const load = async () => {
       const { data, error } = await supabase
-        .from('paintings')
+        .from('fine_arts')
         .select('*')
         .order('order_index', { ascending: true });
 
@@ -1805,23 +1809,23 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
       const ids: Array<string | number> = [];
 
       if (existingPayload.length > 0) {
-        const { data, error } = await supabase.from('paintings').upsert(existingPayload).select('id');
+        const { data, error } = await supabase.from('fine_arts').upsert(existingPayload).select('id');
         if (error) throw error;
         ids.push(...(data ?? []).map((item: any) => item.id));
       }
 
       if (newPayload.length > 0) {
-        const { data, error } = await supabase.from('paintings').insert(newPayload).select('id');
+        const { data, error } = await supabase.from('fine_arts').insert(newPayload).select('id');
         if (error) throw error;
         ids.push(...(data ?? []).map((item: any) => item.id));
       }
 
       if (ids.length > 0) {
-        const { error } = await supabase.from('paintings').delete().not('id', 'in', `(${formatIdList(ids)})`);
+        const { error } = await supabase.from('fine_arts').delete().not('id', 'in', `(${formatIdList(ids)})`);
         if (error) throw error;
       } else {
         const { error } = await supabase
-          .from('paintings')
+          .from('fine_arts')
           .delete()
           .neq('id', '00000000-0000-0000-0000-000000000000');
         if (error) throw error;
@@ -1830,18 +1834,78 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
       setEditingIndex(null);
       onSave();
     } catch (err: any) {
-      console.error('SAVE FAILED (paintings):', err);
+      console.error('SAVE FAILED (fine_arts):', err);
       setError(err?.message ?? String(err));
     } finally {
       setSaving(false);
     }
   };
 
-  const removeArtworkAndSave = async (index: number) => {
+  const saveArtwork = async (index: number) => {
+    const artwork = artworks[index];
+    if (!artwork) return;
+    setSaving(true);
+    setError('');
+
+    const yearValue = artwork.year?.trim();
+    const yearNumber = yearValue ? Number(yearValue) : null;
+    const payload = {
+      title: artwork.title,
+      medium: artwork.medium,
+      year: Number.isFinite(yearNumber) ? yearNumber : null,
+      dimensions: artwork.dimensions,
+      image_url: artwork.imageUrl || null,
+      description: artwork.description || null,
+      order_index: index
+    };
+
+    try {
+      if (artwork.id !== undefined && artwork.id !== null && artwork.id !== '') {
+        const { error } = await supabase.from('fine_arts').update(payload).eq('id', artwork.id);
+        if (error) throw error;
+      } else {
+        const { data, error } = await supabase.from('fine_arts').insert([payload]).select('id');
+        if (error) throw error;
+        const newId = (data ?? [])[0]?.id ?? null;
+        if (newId) {
+          setArtworks((prev) => {
+            const next = [...prev];
+            if (next[index]) {
+              next[index] = { ...next[index], id: newId };
+            }
+            return next;
+          });
+        }
+      }
+
+      setEditingIndex(null);
+      onSave();
+    } catch (err: any) {
+      console.error('SAVE FAILED (fine_arts):', err);
+      setError(err?.message ?? String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteArtwork = async (index: number) => {
+    const target = artworks[index];
     const next = artworks.filter((_, i) => i !== index);
     setArtworks(next);
-    setEditingIndex(null);
-    await handleSave(next);
+    if (editingIndex === index) setEditingIndex(null);
+    if (!target?.id) return;
+    setSaving(true);
+    setError('');
+    try {
+      const { error } = await supabase.from('fine_arts').delete().eq('id', target.id);
+      if (error) throw error;
+      onSave();
+    } catch (err: any) {
+      console.error('SAVE FAILED (fine_arts):', err);
+      setError(err?.message ?? String(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const addArtwork = () => {
@@ -1869,12 +1933,21 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
     <div className="bg-white border-2 border-gray-400 p-3">
       <div className="bg-gray-300 border border-gray-400 px-2 py-1 mb-3 -m-3 mb-3 flex items-center justify-between">
         <span className="font-mono text-xs">FINE ARTS EDITOR</span>
-        <button
-          onClick={addArtwork}
-          className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
-        >
-          [+] NEW
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => handleSave(artworks)}
+            className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
+            disabled={saving}
+          >
+            SAVE ORDER
+          </button>
+          <button
+            onClick={addArtwork}
+            className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
+          >
+            [+] NEW
+          </button>
+        </div>
       </div>
 
       <div className="border border-gray-400 p-2 mb-3">
@@ -1992,18 +2065,18 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
               />
             </div>
             <div className="flex gap-2 pt-2">
-              <button
-                onClick={handleSave}
-                className="bg-gray-300 border border-gray-600 px-3 py-1 text-xs font-mono hover:bg-gray-400"
-                disabled={saving}
-              >
-                {saving ? 'SAVING...' : 'SAVE'}
-              </button>
-              <button
-                onClick={() => removeArtworkAndSave(editingIndex)}
-                className="bg-red-100 border border-red-400 px-3 py-1 text-xs font-mono hover:bg-red-200"
-              >
-                DELETE
+                    <button
+                      onClick={() => saveArtwork(editingIndex)}
+                      className="bg-gray-300 border border-gray-600 px-3 py-1 text-xs font-mono hover:bg-gray-400"
+                      disabled={saving}
+                    >
+                      {saving ? 'SAVING...' : 'SAVE'}
+                    </button>
+                    <button
+                      onClick={() => deleteArtwork(editingIndex)}
+                      className="bg-red-100 border border-red-400 px-3 py-1 text-xs font-mono hover:bg-red-200"
+                    >
+                      DELETE
               </button>
             </div>
           </div>
@@ -2226,11 +2299,78 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     }
   };
 
-  const removePhotoAndSave = async (index: number) => {
+  const savePhoto = async (index: number) => {
+    const photo = photos[index];
+    if (!photo) return;
+    setSaving(true);
+    setError('');
+
+    try {
+      const latitudeValue = photo.latitude?.trim();
+      const longitudeValue = photo.longitude?.trim();
+      const dateValue = photo.date?.trim();
+      const latitude = latitudeValue ? Number(latitudeValue) : null;
+      const longitude = longitudeValue ? Number(longitudeValue) : null;
+      const normalizedDate =
+        dateValue && /^\d{4}(-\d{2}-\d{2})?$/.test(dateValue) ? dateValue : null;
+      const payload = {
+        title: photo.title,
+        image_url: photo.imageUrl || null,
+        category: photo.category || null,
+        album: photo.album || null,
+        location: photo.location || null,
+        date: normalizedDate,
+        latitude: Number.isFinite(latitude) ? latitude : null,
+        longitude: Number.isFinite(longitude) ? longitude : null,
+        order_index: index
+      };
+
+      if (photo.id !== undefined && photo.id !== null && photo.id !== '') {
+        const { error } = await supabase.from('photos').update(payload).eq('id', photo.id);
+        if (error) throw error;
+      } else {
+        const { data, error } = await supabase.from('photos').insert([payload]).select('id');
+        if (error) throw error;
+        const newId = (data ?? [])[0]?.id ?? null;
+        if (newId) {
+          setPhotos((prev) => {
+            const next = [...prev];
+            if (next[index]) {
+              next[index] = { ...next[index], id: newId };
+            }
+            return next;
+          });
+        }
+      }
+
+      setEditingIndex(null);
+      onSave();
+    } catch (err: any) {
+      console.error('SAVE FAILED (photos):', err);
+      setError(err?.message ?? String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deletePhoto = async (index: number) => {
+    const target = photos[index];
     const next = photos.filter((_, i) => i !== index);
     setPhotos(next);
     setEditingIndex(null);
-    await handleSave(next);
+    if (!target?.id) return;
+    setSaving(true);
+    setError('');
+    try {
+      const { error } = await supabase.from('photos').delete().eq('id', target.id);
+      if (error) throw error;
+      onSave();
+    } catch (err: any) {
+      console.error('SAVE FAILED (photos):', err);
+      setError(err?.message ?? String(err));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const addPhoto = () => {
@@ -2309,12 +2449,21 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     <div className="bg-white border-2 border-gray-400 p-3">
       <div className="bg-gray-300 border border-gray-400 px-2 py-1 mb-3 -m-3 mb-3 flex items-center justify-between">
         <span className="font-mono text-xs">PHOTOGRAPHY EDITOR</span>
-        <button
-          onClick={addPhoto}
-          className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
-        >
-          [+] NEW
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => handleSave(photos)}
+            className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
+            disabled={saving}
+          >
+            SAVE ORDER
+          </button>
+          <button
+            onClick={addPhoto}
+            className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
+          >
+            [+] NEW
+          </button>
+        </div>
       </div>
 
       <div className="border border-gray-400 p-2 mb-3">
@@ -2469,14 +2618,14 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
             </div>
             <div className="flex gap-2 pt-2">
               <button
-                onClick={handleSave}
+                onClick={() => savePhoto(editingIndex)}
                 className="bg-gray-300 border border-gray-600 px-3 py-1 text-xs font-mono hover:bg-gray-400"
                 disabled={saving}
               >
                 {saving ? 'SAVING...' : 'SAVE'}
               </button>
               <button
-                onClick={() => removePhotoAndSave(editingIndex)}
+                onClick={() => deletePhoto(editingIndex)}
                 className="bg-red-100 border border-red-400 px-3 py-1 text-xs font-mono hover:bg-red-200"
               >
                 DELETE

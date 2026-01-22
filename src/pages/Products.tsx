@@ -68,7 +68,7 @@ export function Products() {
       {/* Header */}
       <section className="max-w-2xl mx-auto px-8 lg:px-16 pt-8 pb-6 border-b border-stone-200">
         <h1 className="text-xl font-semibold text-stone-900 mb-4 tracking-tight">
-          Products & Projects
+          Products
         </h1>
         <p
           className="text-sm text-stone-600 leading-relaxed max-w-2xl"

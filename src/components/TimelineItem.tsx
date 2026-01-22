@@ -27,9 +27,14 @@ export function TimelineItem({
   const timeText = time && time.trim() ? time : fallbackFromDates(startDate, endDate);
   const hasTime = Boolean(timeText);
   const hasLocation = Boolean(location);
+  const descriptionText = description
+    ? description.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
+    : '';
+  const hasDescription = descriptionText.length > 0;
+  const spacingClass = isLast ? '' : hasDescription ? 'pb-6 mb-6' : 'pb-3 mb-3';
 
   return (
-    <div className={`${!isLast ? 'pb-6 mb-6' : ''}`}>
+    <div className={spacingClass}>
       <div className="flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
           {/* Company & Role */}
@@ -49,10 +54,23 @@ export function TimelineItem({
           </div>
 
           {/* Description */}
-          <p
-            className="text-xs text-stone-600 leading-relaxed max-w-xl"
-            dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
-          />
+          {hasDescription ? (
+            <>
+              <p
+                className="text-xs text-stone-600 leading-relaxed max-w-xl timeline-description"
+                dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
+              />
+              <style>{`
+                .timeline-description a::after {
+                  content: '↗';
+                  display: inline-block;
+                  margin-left: 0.25rem;
+                  font-size: 0.7em;
+                  color: #a8a29e;
+                }
+              `}</style>
+            </>
+          ) : null}
         </div>
 
         {/* Logo */}

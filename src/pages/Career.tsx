@@ -5,7 +5,7 @@ import { fetchExperiences } from '../lib/data';
 import { supabase } from '../lib/supabase';
 import { formatHtmlForDisplay } from '../lib/html';
 
-export function Finance() {
+export function Career() {
   const [rows, setRows] = useState<any[]>([]);
   const [error, setError] = useState('');
   const [description, setDescription] = useState('');
@@ -13,7 +13,7 @@ export function Finance() {
   const [descLoading, setDescLoading] = useState(true);
 
   useEffect(() => {
-    fetchExperiences(EXPERIENCE_CATEGORIES.FINANCE)
+    fetchExperiences(EXPERIENCE_CATEGORIES.CAREER)
       .then(setRows)
       .catch((e) => setError(e.message ?? String(e)))
       .finally(() => setLoading(false));
@@ -25,7 +25,7 @@ export function Finance() {
       const { data, error } = await supabase
         .from('page_content')
         .select('description')
-        .eq('page', 'finance')
+        .eq('page', 'career')
         .maybeSingle();
       if (!isMounted) return;
       if (error) {
