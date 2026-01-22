@@ -2119,6 +2119,19 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   const [pageContentSaving, setPageContentSaving] = useState(false);
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState('');
+  const [showBulkUpload, setShowBulkUpload] = useState(false);
+  const [bulkItems, setBulkItems] = useState<Array<{
+    id: string;
+    name: string;
+    previewUrl: string;
+    title: string;
+    location: string;
+    date: string;
+    category: string;
+    album: string;
+  }>>([]);
+  const [bulkError, setBulkError] = useState('');
+  const [bulkSaving, setBulkSaving] = useState(false);
   const lastLookupRef = useRef(0);
 
   useEffect(() => {
@@ -2353,6 +2366,133 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     }
   };
 
+  const readFileAsDataUrl = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(new Error('Failed to read file.'));
+      reader.readAsDataURL(file);
+    });
+
+  const addBulkFiles = async (files: FileList | File[]) => {
+    const fileArray = Array.from(files);
+    if (fileArray.length === 0) return;
+    try {
+      const items = await Promise.all(
+        fileArray.map(async (file) => {
+          const previewUrl = await readFileAsDataUrl(file);
+          const baseName = file.name.replace(/\.[^/.]+$/, '');
+          return {
+            id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${file.name}`,
+            name: file.name,
+            previewUrl,
+            title: baseName,
+            location: '',
+            date: '',
+            category: '',
+            album: ''
+          };
+        })
+      );
+      setBulkItems((prev) => [...prev, ...items]);
+    } catch (err: any) {
+      setBulkError(err?.message ?? String(err));
+    }
+  };
+
+  const handleBulkDrop = async (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    await addBulkFiles(event.dataTransfer.files);
+  };
+
+  const updateBulkItem = (id: string, field: string, value: string) => {
+    setBulkItems((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)));
+  };
+
+  const removeBulkItem = (id: string) => {
+    setBulkItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const geocodeLocation = async (locationValue: string) => {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
+      locationValue
+    )}`;
+    const response = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!response.ok) {
+      throw new Error(`Geocode failed (${response.status})`);
+    }
+    const results = (await response.json()) as Array<{ lat?: string; lon?: string }>;
+    const first = results[0];
+    if (!first?.lat || !first?.lon) {
+      throw new Error(`No results found for "${locationValue}".`);
+    }
+    return { lat: String(first.lat), lon: String(first.lon) };
+  };
+
+  const handleBulkImport = async () => {
+    if (bulkItems.length === 0) {
+      setBulkError('Add at least one photo first.');
+      return;
+    }
+    const missing = bulkItems.find((item) => item.location.trim().length === 0);
+    if (missing) {
+      setBulkError('Every photo needs a location before importing.');
+      return;
+    }
+    setBulkSaving(true);
+    setBulkError('');
+
+    try {
+      const payloads: Array<Record<string, unknown>> = [];
+      for (let i = 0; i < bulkItems.length; i += 1) {
+        const item = bulkItems[i];
+        const { lat, lon } = await geocodeLocation(item.location.trim());
+        if (i < bulkItems.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1100));
+        }
+        const dateValue = item.date?.trim();
+        const normalizedDate =
+          dateValue && /^\d{4}(-\d{2}-\d{2})?$/.test(dateValue) ? dateValue : null;
+        payloads.push({
+          title: item.title || item.name,
+          image_url: item.previewUrl,
+          category: item.category || null,
+          album: item.album || null,
+          location: item.location || null,
+          date: normalizedDate,
+          latitude: Number(lat),
+          longitude: Number(lon),
+          order_index: photos.length + i
+        });
+      }
+
+      const { data, error } = await supabase.from('photos').insert(payloads).select('id');
+      if (error) throw error;
+      const ids = (data ?? []).map((row: any) => row.id);
+      setPhotos((prev) => [
+        ...prev,
+        ...payloads.map((payload, index) => ({
+          id: ids[index],
+          title: String(payload.title ?? ''),
+          imageUrl: String(payload.image_url ?? ''),
+          category: String(payload.category ?? ''),
+          album: String(payload.album ?? ''),
+          location: String(payload.location ?? ''),
+          date: String(payload.date ?? ''),
+          latitude: String(payload.latitude ?? ''),
+          longitude: String(payload.longitude ?? '')
+        }))
+      ]);
+      setBulkItems([]);
+      setShowBulkUpload(false);
+      onSave();
+    } catch (err: any) {
+      setBulkError(err?.message ?? String(err));
+    } finally {
+      setBulkSaving(false);
+    }
+  };
+
   const addPhoto = () => {
     setPhotos([...photos, { title: '', imageUrl: '', category: '', album: '', location: '', date: '', latitude: '', longitude: '' }]);
     setEditingIndex(photos.length);
@@ -2431,6 +2571,15 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
             disabled={saving}
           >
             SAVE ORDER
+          </button>
+          <button
+            onClick={() => {
+              setBulkError('');
+              setShowBulkUpload(true);
+            }}
+            className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
+          >
+            BULK UPLOAD
           </button>
           <button
             onClick={addPhoto}
@@ -2639,6 +2788,136 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
           ))
         )}
       </div>
+
+      {showBulkUpload && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-6">
+          <div className="bg-white border-2 border-gray-600 max-w-5xl w-full p-4 max-h-[85vh] overflow-y-auto">
+            <div className="bg-gray-300 border border-gray-400 px-2 py-1 mb-3 -m-4 mb-4 flex items-center justify-between">
+              <span className="font-mono text-xs">BULK UPLOAD PHOTOS</span>
+              <button
+                type="button"
+                onClick={() => setShowBulkUpload(false)}
+                className="text-xs font-mono bg-gray-200 border border-gray-400 px-2 py-1 hover:bg-gray-300"
+              >
+                CLOSE
+              </button>
+            </div>
+
+            <div
+              className="border-2 border-dashed border-gray-400 p-4 text-center text-xs font-mono text-gray-600 mb-4"
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleBulkDrop}
+            >
+              Drag and drop photos here, or{" "}
+              <label className="underline cursor-pointer">
+                browse
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(event) => {
+                    if (event.target.files) {
+                      addBulkFiles(event.target.files);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+
+            {bulkError ? (
+              <div className="mb-3 bg-red-100 border border-red-400 px-2 py-1 text-xs font-mono">
+                ERROR: {bulkError}
+              </div>
+            ) : null}
+
+            {bulkItems.length === 0 ? (
+              <div className="text-xs font-mono text-gray-500 text-center py-8">NO FILES ADDED</div>
+            ) : (
+              <div className="space-y-4">
+                {bulkItems.map((item) => (
+                  <div key={item.id} className="border border-gray-400 p-3">
+                    <div className="flex items-start gap-3">
+                      <img
+                        src={item.previewUrl}
+                        alt={item.name}
+                        className="w-28 h-20 object-cover border border-gray-300"
+                      />
+                      <div className="flex-1 space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={item.title}
+                            onChange={(event) => updateBulkItem(item.id, 'title', event.target.value)}
+                            placeholder="Title"
+                            className="w-full px-2 py-1 border border-gray-400 text-xs font-mono"
+                          />
+                          <input
+                            type="text"
+                            value={item.location}
+                            onChange={(event) => updateBulkItem(item.id, 'location', event.target.value)}
+                            placeholder="Location (required)"
+                            className="w-full px-2 py-1 border border-gray-400 text-xs font-mono"
+                          />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            value={item.date}
+                            onChange={(event) => updateBulkItem(item.id, 'date', event.target.value)}
+                            placeholder="Date/Year"
+                            className="w-full px-2 py-1 border border-gray-400 text-xs font-mono"
+                          />
+                          <input
+                            type="text"
+                            value={item.category}
+                            onChange={(event) => updateBulkItem(item.id, 'category', event.target.value)}
+                            placeholder="Category"
+                            className="w-full px-2 py-1 border border-gray-400 text-xs font-mono"
+                          />
+                          <input
+                            type="text"
+                            value={item.album}
+                            onChange={(event) => updateBulkItem(item.id, 'album', event.target.value)}
+                            placeholder="Album"
+                            className="w-full px-2 py-1 border border-gray-400 text-xs font-mono"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeBulkItem(item.id)}
+                        className="text-xs font-mono bg-red-100 border border-red-400 px-2 py-1 hover:bg-red-200"
+                      >
+                        REMOVE
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-2 mt-4">
+              <button
+                type="button"
+                onClick={handleBulkImport}
+                className="flex-1 bg-gray-300 border-2 border-gray-600 py-2 font-mono text-xs hover:bg-gray-400"
+                disabled={bulkSaving}
+              >
+                {bulkSaving ? 'IMPORTING...' : 'IMPORT & GEOLOCATE'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBulkUpload(false)}
+                className="flex-1 bg-gray-100 border-2 border-gray-400 py-2 font-mono text-xs hover:bg-gray-200"
+                disabled={bulkSaving}
+              >
+                CANCEL
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
