@@ -31,6 +31,19 @@ export function Photography() {
   const [descLoading, setDescLoading] = useState(true);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
   const pageSize = 10;
+  const withTimeout = <T,>(promise: Promise<T>, ms: number) =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
+      promise
+        .then((value) => {
+          clearTimeout(timer);
+          resolve(value);
+        })
+        .catch((err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+    });
 
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [error, setError] = useState('');
@@ -39,40 +52,48 @@ export function Photography() {
     let isMounted = true;
     const load = async () => {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('photos')
-        .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
-        .order('order_index', { ascending: true, nullsFirst: false })
-        .limit(pageSize);
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+            .from('photos')
+            .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
+            .order('order_index', { ascending: true, nullsFirst: false })
+            .limit(pageSize),
+          10000
+        );
 
-      if (!isMounted) return;
-      if (error) {
-        setError(error.message);
-        setLoading(false);
-        return;
+        if (!isMounted) return;
+        if (error) {
+          setError(error.message);
+          return;
+        }
+
+        const mapped =
+          (data ?? []).map((row: any) => {
+            const lat = row.latitude ?? row.lat ?? null;
+            const lng = row.longitude ?? row.lng ?? null;
+            const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+            const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+            return {
+              id: row.id,
+              title: row.title ?? '',
+              imageUrl: row.image_url ?? row.imageUrl ?? '',
+              category: row.category ?? '',
+              album: row.album ?? '',
+              location: row.location ?? '',
+              date: row.date ?? '',
+              coordinates: hasCoords ? { lat: Number(lat), lng: Number(lng) } : undefined,
+              orderIndex
+            };
+          });
+        setPhotos(mapped);
+        setHasMore(mapped.length === pageSize);
+      } catch (err: any) {
+        if (!isMounted) return;
+        setError(err?.message ?? String(err));
+      } finally {
+        if (isMounted) setLoading(false);
       }
-
-      const mapped =
-        (data ?? []).map((row: any) => {
-          const lat = row.latitude ?? row.lat ?? null;
-          const lng = row.longitude ?? row.lng ?? null;
-          const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
-          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
-          return {
-            id: row.id,
-            title: row.title ?? '',
-            imageUrl: row.image_url ?? row.imageUrl ?? '',
-            category: row.category ?? '',
-            album: row.album ?? '',
-            location: row.location ?? '',
-            date: row.date ?? '',
-            coordinates: hasCoords ? { lat: Number(lat), lng: Number(lng) } : undefined,
-            orderIndex
-          };
-        });
-      setPhotos(mapped);
-      setHasMore(mapped.length === pageSize);
-      setLoading(false);
     };
 
     load();
@@ -84,18 +105,26 @@ export function Photography() {
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
-      const { data, error } = await supabase
-        .from('page_content')
-        .select('description')
-        .eq('page', 'photography')
-        .maybeSingle();
-      if (!isMounted) return;
-      if (error) {
-        setDescLoading(false);
-        return;
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+            .from('page_content')
+            .select('description')
+            .eq('page', 'photography')
+            .maybeSingle(),
+          10000
+        );
+        if (!isMounted) return;
+        if (error) {
+          setDescLoading(false);
+          return;
+        }
+        if (data?.description) setDescription(data.description);
+      } catch {
+        if (!isMounted) return;
+      } finally {
+        if (isMounted) setDescLoading(false);
       }
-      if (data?.description) setDescription(data.description);
-      setDescLoading(false);
     };
 
     load();

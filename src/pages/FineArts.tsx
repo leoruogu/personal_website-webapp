@@ -27,39 +27,60 @@ export function FineArts() {
   const [initialLayoutReady, setInitialLayoutReady] = useState(false);
   const [columnCount, setColumnCount] = useState(3);
   const pageSize = 10;
+  const withTimeout = <T,>(promise: Promise<T>, ms: number) =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
+      promise
+        .then((value) => {
+          clearTimeout(timer);
+          resolve(value);
+        })
+        .catch((err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+    });
 
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('fine_arts')
-        .select('id,title,year,medium,dimensions,image_url,order_index')
-        .order('order_index', { ascending: true, nullsFirst: false })
-        .limit(pageSize);
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+            .from('fine_arts')
+            .select('id,title,year,medium,dimensions,image_url,order_index')
+            .order('order_index', { ascending: true, nullsFirst: false })
+            .limit(pageSize),
+          10000
+        );
 
-      if (!isMounted) return;
-      if (error) {
-        setError(error.message);
-        setLoading(false);
-        return;
+        if (!isMounted) return;
+        if (error) {
+          setError(error.message);
+          return;
+        }
+
+        const mapped = (data ?? []).map((row: any) => {
+          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+          return {
+            id: row.id,
+            title: row.title ?? '',
+            year: row.year ?? '',
+            medium: row.medium ?? '',
+            dimensions: row.dimensions ?? '',
+            imageUrl: row.image_url ?? row.imageUrl ?? '',
+            orderIndex
+          };
+        });
+        setFineArts(mapped);
+        setHasMore(mapped.length === pageSize);
+      } catch (err: any) {
+        if (!isMounted) return;
+        setError(err?.message ?? String(err));
+      } finally {
+        if (isMounted) setLoading(false);
       }
-
-      const mapped = (data ?? []).map((row: any) => {
-        const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
-        return {
-          id: row.id,
-          title: row.title ?? '',
-          year: row.year ?? '',
-          medium: row.medium ?? '',
-          dimensions: row.dimensions ?? '',
-          imageUrl: row.image_url ?? row.imageUrl ?? '',
-          orderIndex
-        };
-      });
-      setFineArts(mapped);
-      setHasMore(mapped.length === pageSize);
-      setLoading(false);
     };
 
     load();
@@ -122,18 +143,26 @@ export function FineArts() {
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
-      const { data, error } = await supabase
-        .from('page_content')
-        .select('description')
-        .eq('page', 'fine-arts')
-        .maybeSingle();
-      if (!isMounted) return;
-      if (error) {
-        setDescLoading(false);
-        return;
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+            .from('page_content')
+            .select('description')
+            .eq('page', 'fine-arts')
+            .maybeSingle(),
+          10000
+        );
+        if (!isMounted) return;
+        if (error) {
+          setDescLoading(false);
+          return;
+        }
+        if (data?.description) setDescription(data.description);
+      } catch {
+        if (!isMounted) return;
+      } finally {
+        if (isMounted) setDescLoading(false);
       }
-      if (data?.description) setDescription(data.description);
-      setDescLoading(false);
     };
 
     load();
