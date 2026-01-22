@@ -23,7 +23,11 @@ export function Home() {
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
-      const { data, error } = await supabase.from('home').select('*').limit(1).maybeSingle();
+      const { data, error } = await supabase
+        .from('home')
+        .select('id,bio_title,bio_description,work,education')
+        .limit(1)
+        .maybeSingle();
       if (!isMounted) return;
       if (error) {
         setError(error.message);

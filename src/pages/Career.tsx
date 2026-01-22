@@ -91,12 +91,12 @@ export function Career() {
       <div className="relative">
         {/* Left Side Menu */}
         <div className="hidden lg:block fixed left-8 top-1/2 -translate-y-1/2 z-10">
-          <nav className="space-y-4">
+          <nav className="space-y-3 max-h-[70vh] overflow-y-auto pr-2">
             {nav.map((n) => (
               <a
                 key={n.slug}
                 href={`#${n.slug}`}
-                className="block text-xs text-stone-400 hover:text-stone-900 transition-colors"
+                className="block text-xs text-stone-400 hover:text-stone-900 transition-colors leading-snug"
               >
                 {n.label}
               </a>

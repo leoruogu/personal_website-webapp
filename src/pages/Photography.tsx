@@ -15,6 +15,7 @@ interface Photo {
   location?: string;
   date?: string;
   coordinates?: { lat: number; lng: number };
+  orderIndex?: number | null;
 }
 
 export function Photography() {
@@ -24,9 +25,12 @@ export function Photography() {
   const [viewMode, setViewMode] = useState<'map' | 'masonry'>('masonry');
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [description, setDescription] = useState('');
   const [descLoading, setDescLoading] = useState(true);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
+  const pageSize = 10;
 
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [error, setError] = useState('');
@@ -34,10 +38,12 @@ export function Photography() {
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
+      setLoading(true);
       const { data, error } = await supabase
         .from('photos')
-        .select('*')
-        .order('order_index', { ascending: true });
+        .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
+        .order('order_index', { ascending: true, nullsFirst: false })
+        .limit(pageSize);
 
       if (!isMounted) return;
       if (error) {
@@ -46,11 +52,12 @@ export function Photography() {
         return;
       }
 
-      setPhotos(
+      const mapped =
         (data ?? []).map((row: any) => {
           const lat = row.latitude ?? row.lat ?? null;
           const lng = row.longitude ?? row.lng ?? null;
           const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
           return {
             id: row.id,
             title: row.title ?? '',
@@ -59,10 +66,12 @@ export function Photography() {
             album: row.album ?? '',
             location: row.location ?? '',
             date: row.date ?? '',
-            coordinates: hasCoords ? { lat: Number(lat), lng: Number(lng) } : undefined
+            coordinates: hasCoords ? { lat: Number(lat), lng: Number(lng) } : undefined,
+            orderIndex
           };
-        })
-      );
+        });
+      setPhotos(mapped);
+      setHasMore(mapped.length === pageSize);
       setLoading(false);
     };
 
@@ -171,6 +180,48 @@ export function Photography() {
 
   const markLoaded = (id: string) => {
     setLoadedMap((prev) => ({ ...prev, [id]: true }));
+  };
+
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setError('');
+    try {
+      const lastOrderIndex = photos[photos.length - 1]?.orderIndex;
+      const baseQuery = supabase
+        .from('photos')
+        .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
+        .order('order_index', { ascending: true, nullsFirst: false });
+      const { data, error } =
+        typeof lastOrderIndex === 'number'
+          ? await baseQuery.gt('order_index', lastOrderIndex).limit(pageSize)
+          : await baseQuery.range(photos.length, photos.length + pageSize - 1);
+      if (error) throw error;
+      const mapped =
+        (data ?? []).map((row: any) => {
+          const lat = row.latitude ?? row.lat ?? null;
+          const lng = row.longitude ?? row.lng ?? null;
+          const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+          return {
+            id: row.id,
+            title: row.title ?? '',
+            imageUrl: row.image_url ?? row.imageUrl ?? '',
+            category: row.category ?? '',
+            album: row.album ?? '',
+            location: row.location ?? '',
+            date: row.date ?? '',
+            coordinates: hasCoords ? { lat: Number(lat), lng: Number(lng) } : undefined,
+            orderIndex
+          };
+        });
+      setPhotos((prev) => [...prev, ...mapped]);
+      setHasMore(mapped.length === pageSize);
+    } catch (err: any) {
+      setError(err?.message ?? String(err));
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   return (
@@ -510,6 +561,18 @@ export function Photography() {
             )}
           </div>
         )}
+        {!loading && viewMode === 'masonry' && hasMore ? (
+          <div className="flex justify-center mt-8">
+            <button
+              type="button"
+              onClick={loadMore}
+              className="px-4 py-2 text-xs font-mono border border-stone-700 text-stone-300 hover:text-white hover:border-stone-500 transition-colors"
+              disabled={loadingMore}
+            >
+              {loadingMore ? 'LOADING...' : 'LOAD MORE'}
+            </button>
+          </div>
+        ) : null}
       </section>
     </div>
   );

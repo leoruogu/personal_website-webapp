@@ -26,7 +26,11 @@ export function FineArtDetail() {
     let isMounted = true;
 
     const load = async () => {
-      const { data } = await supabase.from('fine_arts').select('*').eq('id', id).maybeSingle();
+      const { data } = await supabase
+        .from('fine_arts')
+        .select('id,title,year,medium,dimensions,image_url')
+        .eq('id', id)
+        .maybeSingle();
       if (!isMounted) return;
       if (!data) {
         navigate('/arts/fine-arts');

@@ -25,7 +25,11 @@ export function PhotoDetail() {
     let isMounted = true;
 
     const load = async () => {
-      const { data } = await supabase.from('photos').select('*').eq('id', id).maybeSingle();
+      const { data } = await supabase
+        .from('photos')
+        .select('id,title,image_url,category,album,location,date')
+        .eq('id', id)
+        .maybeSingle();
       if (!isMounted) return;
       if (!data) {
         navigate('/arts/photography');

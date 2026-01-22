@@ -10,6 +10,7 @@ interface FineArt {
   medium: string;
   dimensions: string;
   imageUrl: string;
+  orderIndex?: number | null;
 }
 
 export function FineArts() {
@@ -17,20 +18,25 @@ export function FineArts() {
   const [fineArts, setFineArts] = useState<FineArt[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [description, setDescription] = useState('');
   const [descLoading, setDescLoading] = useState(true);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
   const [ratioMap, setRatioMap] = useState<Record<string, number>>({});
-  const [layoutReady, setLayoutReady] = useState(false);
+  const [initialLayoutReady, setInitialLayoutReady] = useState(false);
   const [columnCount, setColumnCount] = useState(3);
+  const pageSize = 10;
 
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
+      setLoading(true);
       const { data, error } = await supabase
         .from('fine_arts')
-        .select('*')
-        .order('order_index', { ascending: true });
+        .select('id,title,year,medium,dimensions,image_url,order_index')
+        .order('order_index', { ascending: true, nullsFirst: false })
+        .limit(pageSize);
 
       if (!isMounted) return;
       if (error) {
@@ -39,16 +45,20 @@ export function FineArts() {
         return;
       }
 
-      setFineArts(
-        (data ?? []).map((row: any) => ({
+      const mapped = (data ?? []).map((row: any) => {
+        const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+        return {
           id: row.id,
           title: row.title ?? '',
           year: row.year ?? '',
           medium: row.medium ?? '',
           dimensions: row.dimensions ?? '',
-          imageUrl: row.image_url ?? row.imageUrl ?? ''
-        }))
-      );
+          imageUrl: row.image_url ?? row.imageUrl ?? '',
+          orderIndex
+        };
+      });
+      setFineArts(mapped);
+      setHasMore(mapped.length === pageSize);
       setLoading(false);
     };
 
@@ -60,11 +70,12 @@ export function FineArts() {
 
   useEffect(() => {
     if (fineArts.length === 0) {
-      setLayoutReady(true);
+      if (!initialLayoutReady) {
+        setInitialLayoutReady(true);
+      }
       return;
     }
     let cancelled = false;
-    setLayoutReady(false);
     const preload = async () => {
       const entries = await Promise.all(
         fineArts.map(
@@ -82,7 +93,9 @@ export function FineArts() {
       );
       if (cancelled) return;
       setRatioMap(Object.fromEntries(entries));
-      setLayoutReady(true);
+      if (!initialLayoutReady) {
+        setInitialLayoutReady(true);
+      }
     };
     preload();
     return () => {
@@ -159,6 +172,42 @@ export function FineArts() {
     return cols;
   };
 
+  const loadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setError('');
+    try {
+      const lastOrderIndex = fineArts[fineArts.length - 1]?.orderIndex;
+      const baseQuery = supabase
+        .from('fine_arts')
+        .select('id,title,year,medium,dimensions,image_url,order_index')
+        .order('order_index', { ascending: true, nullsFirst: false });
+      const { data, error } =
+        typeof lastOrderIndex === 'number'
+          ? await baseQuery.gt('order_index', lastOrderIndex).limit(pageSize)
+          : await baseQuery.range(fineArts.length, fineArts.length + pageSize - 1);
+      if (error) throw error;
+      const mapped = (data ?? []).map((row: any) => {
+        const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+        return {
+          id: row.id,
+          title: row.title ?? '',
+          year: row.year ?? '',
+          medium: row.medium ?? '',
+          dimensions: row.dimensions ?? '',
+          imageUrl: row.image_url ?? row.imageUrl ?? '',
+          orderIndex
+        };
+      });
+      setFineArts((prev) => [...prev, ...mapped]);
+      setHasMore(mapped.length === pageSize);
+    } catch (err: any) {
+      setError(err?.message ?? String(err));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   return (
     <div className="min-h-screen">
       <style>{`
@@ -192,7 +241,7 @@ export function FineArts() {
       {/* Gallery */}
       <section className="max-w-7xl mx-auto px-6 lg:px-12 py-8">
         {error ? <p className="text-sm text-red-600 mb-4">{error}</p> : null}
-        {loading || !layoutReady ? (
+        {loading || !initialLayoutReady ? (
           <div className="text-sm text-stone-400 flex items-center justify-center py-20">
             Loading<span className="loading-dots">...</span>
           </div>
@@ -242,6 +291,18 @@ export function FineArts() {
             ))}
           </div>
         )}
+        {!loading && hasMore ? (
+          <div className="flex justify-center mt-8">
+            <button
+              type="button"
+              onClick={loadMore}
+              className="px-4 py-2 text-xs font-mono border border-stone-300 text-stone-600 hover:text-stone-900 hover:border-stone-500 transition-colors"
+              disabled={loadingMore}
+            >
+              {loadingMore ? 'LOADING...' : 'LOAD MORE'}
+            </button>
+          </div>
+        ) : null}
       </section>
     </div>
   );

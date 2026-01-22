@@ -145,7 +145,11 @@ function HomeEditor({ onSave }: { onSave: () => void }) {
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
-      const { data, error } = await supabase.from('home').select('*').limit(1).maybeSingle();
+      const { data, error } = await supabase
+        .from('home')
+        .select('id,bio_title,bio_description,work,education')
+        .limit(1)
+        .maybeSingle();
       if (!isMounted) return;
       if (error) {
         setError(error.message);
@@ -420,7 +424,7 @@ function ProductsEditor({ onSave }: { onSave: () => void }) {
     const load = async () => {
       const { data, error } = await supabase
         .from('projects')
-        .select('*')
+        .select('id,name,description,status,time,website_url,logo_url,is_active,order_index')
         .eq('type', PROJECT_TYPES.PRODUCTS)
         .order('order_index', { ascending: true });
 
@@ -455,7 +459,7 @@ function ProductsEditor({ onSave }: { onSave: () => void }) {
     const load = async () => {
       const { data, error } = await supabase
         .from('page_content')
-        .select('*')
+        .select('id,description')
         .eq('page', 'products')
         .maybeSingle();
       if (!isMounted) return;
@@ -857,7 +861,7 @@ function CareerEditor({ onSave }: { onSave: () => void }) {
     const load = async () => {
       const { data, error } = await supabase
         .from('experiences')
-        .select('*')
+        .select('id,title,company,location,time,description,is_active,order_index')
         .eq('category', EXPERIENCE_CATEGORIES.CAREER)
         .order('order_index', { ascending: true });
 
@@ -891,7 +895,7 @@ function CareerEditor({ onSave }: { onSave: () => void }) {
     const load = async () => {
       const { data, error } = await supabase
         .from('page_content')
-        .select('*')
+        .select('id,description')
         .eq('page', 'career')
         .maybeSingle();
       if (!isMounted) return;
@@ -1245,7 +1249,7 @@ function OtherThingsEditor({ onSave }: { onSave: () => void }) {
     const load = async () => {
       const { data, error } = await supabase
         .from('projects')
-        .select('*')
+        .select('id,name,description,status,time,website_url,logo_url,is_active,order_index')
         .eq('type', PROJECT_TYPES.OTHER_THINGS)
         .order('order_index', { ascending: true });
 
@@ -1280,7 +1284,7 @@ function OtherThingsEditor({ onSave }: { onSave: () => void }) {
     const load = async () => {
       const { data, error } = await supabase
         .from('page_content')
-        .select('*')
+        .select('id,description')
         .eq('page', 'other-things')
         .maybeSingle();
       if (!isMounted) return;
@@ -1668,22 +1672,28 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
     dimensions: string;
     imageUrl: string;
     description: string;
+    orderIndex?: number | null;
   }>>([]);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [hasMoreArtworks, setHasMoreArtworks] = useState(true);
+  const [artworksLoadingMore, setArtworksLoadingMore] = useState(false);
   const [pageDescription, setPageDescription] = useState('');
   const [pageContentId, setPageContentId] = useState<string | null>(null);
   const [pageContentError, setPageContentError] = useState('');
   const [pageContentSaving, setPageContentSaving] = useState(false);
+  const artworkPageSize = 10;
 
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
       const { data, error } = await supabase
         .from('fine_arts')
-        .select('*')
-        .order('order_index', { ascending: true });
+        .select('id,title,medium,year,dimensions,image_url,description,order_index')
+        .order('order_index', { ascending: true, nullsFirst: false })
+        .order('id', { ascending: true })
+        .range(0, artworkPageSize - 1);
 
       if (!isMounted) return;
       if (error) {
@@ -1691,17 +1701,22 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
         return;
       }
 
-      setArtworks(
-        (data ?? []).map((row: any) => ({
-          id: row.id,
-          title: row.title ?? '',
-          medium: row.medium ?? '',
-          year: row.year !== null && row.year !== undefined ? String(row.year) : '',
-          dimensions: row.dimensions ?? '',
-          imageUrl: row.image_url ?? row.imageUrl ?? '',
-          description: row.description ?? ''
-        }))
-      );
+      const mapped =
+        (data ?? []).map((row: any) => {
+          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+          return {
+            id: row.id,
+            title: row.title ?? '',
+            medium: row.medium ?? '',
+            year: row.year !== null && row.year !== undefined ? String(row.year) : '',
+            dimensions: row.dimensions ?? '',
+            imageUrl: row.image_url ?? row.imageUrl ?? '',
+            description: row.description ?? '',
+            orderIndex
+          };
+        });
+      setArtworks(mapped);
+      setHasMoreArtworks(mapped.length === artworkPageSize);
     };
 
     load();
@@ -1715,7 +1730,7 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
     const load = async () => {
       const { data, error } = await supabase
         .from('page_content')
-        .select('*')
+        .select('id,description')
         .eq('page', 'fine-arts')
         .maybeSingle();
       if (!isMounted) return;
@@ -1791,28 +1806,13 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
         }
       });
 
-      const ids: Array<string | number> = [];
-
       if (existingPayload.length > 0) {
-        const { data, error } = await supabase.from('fine_arts').upsert(existingPayload).select('id');
+        const { error } = await supabase.from('fine_arts').upsert(existingPayload).select('id');
         if (error) throw error;
-        ids.push(...(data ?? []).map((item: any) => item.id));
       }
 
       if (newPayload.length > 0) {
-        const { data, error } = await supabase.from('fine_arts').insert(newPayload).select('id');
-        if (error) throw error;
-        ids.push(...(data ?? []).map((item: any) => item.id));
-      }
-
-      if (ids.length > 0) {
-        const { error } = await supabase.from('fine_arts').delete().not('id', 'in', `(${formatIdList(ids)})`);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('fine_arts')
-          .delete()
-          .neq('id', '00000000-0000-0000-0000-000000000000');
+        const { error } = await supabase.from('fine_arts').insert(newPayload).select('id');
         if (error) throw error;
       }
 
@@ -1834,14 +1834,13 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
 
     const yearValue = artwork.year?.trim();
     const yearNumber = yearValue ? Number(yearValue) : null;
-    const payload = {
+    const payload: Record<string, unknown> = {
       title: artwork.title,
       medium: artwork.medium,
       year: Number.isFinite(yearNumber) ? yearNumber : null,
       dimensions: artwork.dimensions,
       image_url: artwork.imageUrl || null,
-      description: artwork.description || null,
-      order_index: index
+      description: artwork.description || null
     };
 
     try {
@@ -1849,6 +1848,11 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
         const { error } = await supabase.from('fine_arts').update(payload).eq('id', artwork.id);
         if (error) throw error;
       } else {
+        const { count, error: countError } = await supabase
+          .from('fine_arts')
+          .select('id', { count: 'exact', head: true });
+        if (countError) throw countError;
+        payload.order_index = count ?? 0;
         const { data, error } = await supabase.from('fine_arts').insert([payload]).select('id');
         if (error) throw error;
         const newId = (data ?? [])[0]?.id ?? null;
@@ -1907,6 +1911,49 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
   const moveArtwork = (from: number, to: number) => {
     setArtworks(moveItem(artworks, from, to));
     setEditingIndex(to);
+  };
+
+  const loadMoreArtworks = async () => {
+    if (artworksLoadingMore || !hasMoreArtworks) return;
+    setArtworksLoadingMore(true);
+    setError('');
+    try {
+      const lastOrderIndex = artworks[artworks.length - 1]?.orderIndex;
+      const baseQuery = supabase
+        .from('fine_arts')
+        .select('id,title,medium,year,dimensions,image_url,description,order_index')
+        .order('order_index', { ascending: true, nullsFirst: false })
+        .order('id', { ascending: true });
+      const { data, error } =
+        typeof lastOrderIndex === 'number'
+          ? await baseQuery.gt('order_index', lastOrderIndex).limit(artworkPageSize)
+          : await baseQuery.range(artworks.length, artworks.length + artworkPageSize - 1);
+      if (error) throw error;
+      const mapped =
+        (data ?? []).map((row: any) => {
+          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+          return {
+            id: row.id,
+            title: row.title ?? '',
+            medium: row.medium ?? '',
+            year: row.year !== null && row.year !== undefined ? String(row.year) : '',
+            dimensions: row.dimensions ?? '',
+            imageUrl: row.image_url ?? row.imageUrl ?? '',
+            description: row.description ?? '',
+            orderIndex
+          };
+        });
+      setArtworks((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const next = mapped.filter((item) => !item.id || !seen.has(item.id));
+        return [...prev, ...next];
+      });
+      setHasMoreArtworks(mapped.length === artworkPageSize);
+    } catch (err: any) {
+      setError(err?.message ?? String(err));
+    } finally {
+      setArtworksLoadingMore(false);
+    }
   };
 
   return (
@@ -2069,7 +2116,7 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
         ) : (
           artworks.map((artwork, index) => (
             <div
-              key={index}
+              key={artwork.id ?? index}
               onClick={() => setEditingIndex(index)}
               className="border border-gray-400 p-1 cursor-pointer hover:bg-gray-50 transition-colors"
             >
@@ -2093,6 +2140,18 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
           ))
         )}
       </div>
+      {hasMoreArtworks ? (
+        <div className="flex justify-center mt-4">
+          <button
+            type="button"
+            onClick={loadMoreArtworks}
+            className="bg-gray-200 border border-gray-400 px-3 py-1 text-xs font-mono hover:bg-gray-300"
+            disabled={artworksLoadingMore}
+          >
+            {artworksLoadingMore ? 'LOADING...' : 'LOAD MORE'}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -2109,6 +2168,7 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     date: string;
     latitude: string;
     longitude: string;
+    orderIndex?: number | null;
   }>>([]);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -2132,6 +2192,9 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   }>>([]);
   const [bulkError, setBulkError] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
+  const [hasMorePhotos, setHasMorePhotos] = useState(true);
+  const [photosLoadingMore, setPhotosLoadingMore] = useState(false);
+  const photoPageSize = 10;
   const lastLookupRef = useRef(0);
 
   useEffect(() => {
@@ -2139,8 +2202,10 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     const load = async () => {
       const { data, error } = await supabase
         .from('photos')
-        .select('*')
-        .order('order_index', { ascending: true });
+        .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
+        .order('order_index', { ascending: true, nullsFirst: false })
+        .order('id', { ascending: true })
+        .range(0, photoPageSize - 1);
 
       if (!isMounted) return;
       if (error) {
@@ -2148,19 +2213,24 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
         return;
       }
 
-      setPhotos(
-        (data ?? []).map((row: any) => ({
-          id: row.id,
-          title: row.title ?? '',
-          imageUrl: row.image_url ?? row.imageUrl ?? '',
-          category: row.category ?? '',
-          album: row.album ?? '',
-          location: row.location ?? '',
-          date: row.date ?? '',
-          latitude: row.latitude !== null && row.latitude !== undefined ? String(row.latitude) : '',
-          longitude: row.longitude !== null && row.longitude !== undefined ? String(row.longitude) : ''
-        }))
-      );
+      const mapped =
+        (data ?? []).map((row: any) => {
+          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+          return {
+            id: row.id,
+            title: row.title ?? '',
+            imageUrl: row.image_url ?? row.imageUrl ?? '',
+            category: row.category ?? '',
+            album: row.album ?? '',
+            location: row.location ?? '',
+            date: row.date ?? '',
+            latitude: row.latitude !== null && row.latitude !== undefined ? String(row.latitude) : '',
+            longitude: row.longitude !== null && row.longitude !== undefined ? String(row.longitude) : '',
+            orderIndex
+          };
+        });
+      setPhotos(mapped);
+      setHasMorePhotos(mapped.length === photoPageSize);
     };
 
     load();
@@ -2174,7 +2244,7 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     const load = async () => {
       const { data, error } = await supabase
         .from('page_content')
-        .select('*')
+        .select('id,description')
         .eq('page', 'photography')
         .maybeSingle();
       if (!isMounted) return;
@@ -2236,15 +2306,13 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
         const dateValue = photo.date?.trim();
         const latitude = latitudeValue ? Number(latitudeValue) : null;
         const longitude = longitudeValue ? Number(longitudeValue) : null;
-        const normalizedDate =
-          dateValue && /^\d{4}(-\d{2}-\d{2})?$/.test(dateValue) ? dateValue : null;
         const base = {
           title: photo.title,
           image_url: photo.imageUrl || null,
           category: photo.category || null,
           album: photo.album || null,
           location: photo.location || null,
-          date: normalizedDate,
+          date: dateValue || null,
           latitude: Number.isFinite(latitude) ? latitude : null,
           longitude: Number.isFinite(longitude) ? longitude : null,
           order_index: index
@@ -2257,28 +2325,13 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
         }
       });
 
-      const ids: Array<string | number> = [];
-
       if (existingPayload.length > 0) {
-        const { data, error } = await supabase.from('photos').upsert(existingPayload).select('id');
+        const { error } = await supabase.from('photos').upsert(existingPayload).select('id');
         if (error) throw error;
-        ids.push(...(data ?? []).map((item: any) => item.id));
       }
 
       if (newPayload.length > 0) {
-        const { data, error } = await supabase.from('photos').insert(newPayload).select('id');
-        if (error) throw error;
-        ids.push(...(data ?? []).map((item: any) => item.id));
-      }
-
-      if (ids.length > 0) {
-        const { error } = await supabase.from('photos').delete().not('id', 'in', `(${formatIdList(ids)})`);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('photos')
-          .delete()
-          .neq('id', '00000000-0000-0000-0000-000000000000');
+        const { error } = await supabase.from('photos').insert(newPayload).select('id');
         if (error) throw error;
       }
 
@@ -2304,24 +2357,26 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
       const dateValue = photo.date?.trim();
       const latitude = latitudeValue ? Number(latitudeValue) : null;
       const longitude = longitudeValue ? Number(longitudeValue) : null;
-      const normalizedDate =
-        dateValue && /^\d{4}(-\d{2}-\d{2})?$/.test(dateValue) ? dateValue : null;
-      const payload = {
+      const payload: Record<string, unknown> = {
         title: photo.title,
         image_url: photo.imageUrl || null,
         category: photo.category || null,
         album: photo.album || null,
         location: photo.location || null,
-        date: normalizedDate,
+        date: dateValue || null,
         latitude: Number.isFinite(latitude) ? latitude : null,
-        longitude: Number.isFinite(longitude) ? longitude : null,
-        order_index: index
+        longitude: Number.isFinite(longitude) ? longitude : null
       };
 
       if (photo.id !== undefined && photo.id !== null) {
         const { error } = await supabase.from('photos').update(payload).eq('id', photo.id);
         if (error) throw error;
       } else {
+        const { count, error: countError } = await supabase
+          .from('photos')
+          .select('id', { count: 'exact', head: true });
+        if (countError) throw countError;
+        payload.order_index = count ?? 0;
         const { data, error } = await supabase.from('photos').insert([payload]).select('id');
         if (error) throw error;
         const newId = (data ?? [])[0]?.id ?? null;
@@ -2443,7 +2498,6 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     setBulkError('');
 
     try {
-      const payloads: Array<Record<string, unknown>> = [];
       for (let i = 0; i < bulkItems.length; i += 1) {
         const item = bulkItems[i];
         const { lat, lon } = await geocodeLocation(item.location.trim());
@@ -2451,38 +2505,43 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
           await new Promise((resolve) => setTimeout(resolve, 1100));
         }
         const dateValue = item.date?.trim();
-        const normalizedDate =
-          dateValue && /^\d{4}(-\d{2}-\d{2})?$/.test(dateValue) ? dateValue : null;
-        payloads.push({
+        const payload: Record<string, unknown> = {
           title: item.title || item.name,
           image_url: item.previewUrl,
           category: item.category || null,
           album: item.album || null,
           location: item.location || null,
-          date: normalizedDate,
+          date: dateValue || null,
           latitude: Number(lat),
-          longitude: Number(lon),
-          order_index: photos.length + i
-        });
-      }
+          longitude: Number(lon)
+        };
 
-      const { data, error } = await supabase.from('photos').insert(payloads).select('id');
-      if (error) throw error;
-      const ids = (data ?? []).map((row: any) => row.id);
-      setPhotos((prev) => [
-        ...prev,
-        ...payloads.map((payload, index) => ({
-          id: ids[index],
-          title: String(payload.title ?? ''),
-          imageUrl: String(payload.image_url ?? ''),
-          category: String(payload.category ?? ''),
-          album: String(payload.album ?? ''),
-          location: String(payload.location ?? ''),
-          date: String(payload.date ?? ''),
-          latitude: String(payload.latitude ?? ''),
-          longitude: String(payload.longitude ?? '')
-        }))
-      ]);
+        const { count, error: countError } = await supabase
+          .from('photos')
+          .select('id', { count: 'exact', head: true });
+        if (countError) throw countError;
+        payload.order_index = count ?? 0;
+
+        const { data, error } = await supabase.from('photos').insert([payload]).select('id');
+        if (error) throw error;
+        const newId = (data ?? [])[0]?.id ?? null;
+        if (newId) {
+          setPhotos((prev) => [
+            ...prev,
+            {
+              id: newId,
+              title: String(payload.title ?? ''),
+              imageUrl: String(payload.image_url ?? ''),
+              category: String(payload.category ?? ''),
+              album: String(payload.album ?? ''),
+              location: String(payload.location ?? ''),
+              date: String(payload.date ?? ''),
+              latitude: String(payload.latitude ?? ''),
+              longitude: String(payload.longitude ?? '')
+            }
+          ]);
+        }
+      }
       setBulkItems([]);
       setShowBulkUpload(false);
       onSave();
@@ -2558,6 +2617,51 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   const movePhoto = (from: number, to: number) => {
     setPhotos(moveItem(photos, from, to));
     setEditingIndex(to);
+  };
+
+  const loadMorePhotos = async () => {
+    if (photosLoadingMore || !hasMorePhotos) return;
+    setPhotosLoadingMore(true);
+    setError('');
+    try {
+      const lastOrderIndex = photos[photos.length - 1]?.orderIndex;
+      const baseQuery = supabase
+        .from('photos')
+        .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
+        .order('order_index', { ascending: true, nullsFirst: false })
+        .order('id', { ascending: true });
+      const { data, error } =
+        typeof lastOrderIndex === 'number'
+          ? await baseQuery.gt('order_index', lastOrderIndex).limit(photoPageSize)
+          : await baseQuery.range(photos.length, photos.length + photoPageSize - 1);
+      if (error) throw error;
+      const mapped =
+        (data ?? []).map((row: any) => {
+          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+          return {
+            id: row.id,
+            title: row.title ?? '',
+            imageUrl: row.image_url ?? row.imageUrl ?? '',
+            category: row.category ?? '',
+            album: row.album ?? '',
+            location: row.location ?? '',
+            date: row.date ?? '',
+            latitude: row.latitude !== null && row.latitude !== undefined ? String(row.latitude) : '',
+            longitude: row.longitude !== null && row.longitude !== undefined ? String(row.longitude) : '',
+            orderIndex
+          };
+        });
+      setPhotos((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const next = mapped.filter((item) => !item.id || !seen.has(item.id));
+        return [...prev, ...next];
+      });
+      setHasMorePhotos(mapped.length === photoPageSize);
+    } catch (err: any) {
+      setError(err?.message ?? String(err));
+    } finally {
+      setPhotosLoadingMore(false);
+    }
   };
 
   return (
@@ -2765,7 +2869,7 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
         ) : (
           photos.map((photo, index) => (
             <div
-              key={index}
+              key={photo.id ?? index}
               onClick={() => setEditingIndex(index)}
               className="border border-gray-400 p-1 cursor-pointer hover:bg-gray-50 transition-colors"
             >
@@ -2788,6 +2892,18 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
           ))
         )}
       </div>
+      {hasMorePhotos ? (
+        <div className="flex justify-center mt-4">
+          <button
+            type="button"
+            onClick={loadMorePhotos}
+            className="bg-gray-200 border border-gray-400 px-3 py-1 text-xs font-mono hover:bg-gray-300"
+            disabled={photosLoadingMore}
+          >
+            {photosLoadingMore ? 'LOADING...' : 'LOAD MORE'}
+          </button>
+        </div>
+      ) : null}
 
       {showBulkUpload && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-6">
