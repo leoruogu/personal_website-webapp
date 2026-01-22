@@ -522,7 +522,7 @@ function ProductsEditor({ onSave }: { onSave: () => void }) {
         is_active: product.is_active,
       };
 
-      if (product.id !== undefined && product.id !== null && product.id !== '') {
+      if (product.id !== undefined && product.id !== null) {
         existingPayload.push({ id: product.id, ...base });
       } else {
         newPayload.push(base);
@@ -587,11 +587,6 @@ function ProductsEditor({ onSave }: { onSave: () => void }) {
     setEditingIndex(products.length);
   };
 
-  const removeProduct = (index: number) => {
-    setProducts(products.filter((_, i) => i !== index));
-    if (editingIndex === index) setEditingIndex(null);
-  };
-
   const deleteProduct = async (index: number) => {
     const target = products[index];
     if (!target) return;
@@ -599,7 +594,7 @@ function ProductsEditor({ onSave }: { onSave: () => void }) {
     setSaving(true);
     setError('');
 
-    if (target.id !== undefined && target.id !== null && target.id !== '') {
+    if (target.id !== undefined && target.id !== null) {
       const { error } = await supabase.from('projects').delete().eq('id', target.id);
       if (error) {
         setError(error.message);
@@ -963,7 +958,7 @@ function CareerEditor({ onSave }: { onSave: () => void }) {
         is_active: exp.is_active,
       };
 
-      if (exp.id !== undefined && exp.id !== null && exp.id !== '') {
+      if (exp.id !== undefined && exp.id !== null) {
         existingPayload.push({ id: exp.id, ...base });
       } else {
         newPayload.push(base);
@@ -1025,11 +1020,6 @@ function CareerEditor({ onSave }: { onSave: () => void }) {
       },
     ]);
     setEditingIndex(experiences.length);
-  };
-
-  const removeExperience = (index: number) => {
-    setExperiences(experiences.filter((_, i) => i !== index));
-    if (editingIndex === index) setEditingIndex(null);
   };
 
   const deleteExperience = async (index: number) => {
@@ -1357,7 +1347,7 @@ function OtherThingsEditor({ onSave }: { onSave: () => void }) {
         is_active: project.is_active,
       };
 
-      if (project.id !== undefined && project.id !== null && project.id !== '') {
+      if (project.id !== undefined && project.id !== null) {
         existingPayload.push({ id: project.id, ...base });
       } else {
         newPayload.push(base);
@@ -1422,11 +1412,6 @@ function OtherThingsEditor({ onSave }: { onSave: () => void }) {
     setEditingIndex(projects.length);
   };
 
-  const removeProject = (index: number) => {
-    setProjects(projects.filter((_, i) => i !== index));
-    if (editingIndex === index) setEditingIndex(null);
-  };
-
   const deleteProject = async (index: number) => {
     const target = projects[index];
     if (!target) return;
@@ -1434,7 +1419,7 @@ function OtherThingsEditor({ onSave }: { onSave: () => void }) {
     setSaving(true);
     setError('');
 
-    if (target.id !== undefined && target.id !== null && target.id !== '') {
+    if (target.id !== undefined && target.id !== null) {
       const { error } = await supabase.from('projects').delete().eq('id', target.id);
       if (error) {
         setError(error.message);
@@ -1799,7 +1784,7 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
           order_index: index
         };
 
-        if (artwork.id !== undefined && artwork.id !== null && artwork.id !== '') {
+        if (artwork.id !== undefined && artwork.id !== null) {
           existingPayload.push({ id: artwork.id, ...base });
         } else {
           newPayload.push(base);
@@ -1860,7 +1845,7 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
     };
 
     try {
-      if (artwork.id !== undefined && artwork.id !== null && artwork.id !== '') {
+      if (artwork.id !== undefined && artwork.id !== null) {
         const { error } = await supabase.from('fine_arts').update(payload).eq('id', artwork.id);
         if (error) throw error;
       } else {
@@ -1911,11 +1896,6 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
   const addArtwork = () => {
     setArtworks([...artworks, { title: '', medium: '', year: '', dimensions: '', imageUrl: '', description: '' }]);
     setEditingIndex(artworks.length);
-  };
-
-  const removeArtwork = (index: number) => {
-    setArtworks(artworks.filter((_, i) => i !== index));
-    if (editingIndex === index) setEditingIndex(null);
   };
 
   const updateArtwork = (index: number, field: string, value: string) => {
@@ -2257,7 +2237,7 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
           order_index: index
         };
 
-        if (photo.id !== undefined && photo.id !== null && photo.id !== '') {
+        if (photo.id !== undefined && photo.id !== null) {
           existingPayload.push({ id: photo.id, ...base });
         } else {
           newPayload.push(base);
@@ -2325,7 +2305,7 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
         order_index: index
       };
 
-      if (photo.id !== undefined && photo.id !== null && photo.id !== '') {
+      if (photo.id !== undefined && photo.id !== null) {
         const { error } = await supabase.from('photos').update(payload).eq('id', photo.id);
         if (error) throw error;
       } else {
@@ -2376,11 +2356,6 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   const addPhoto = () => {
     setPhotos([...photos, { title: '', imageUrl: '', category: '', album: '', location: '', date: '', latitude: '', longitude: '' }]);
     setEditingIndex(photos.length);
-  };
-
-  const removePhoto = (index: number) => {
-    setPhotos(photos.filter((_, i) => i !== index));
-    if (editingIndex === index) setEditingIndex(null);
   };
 
   const updatePhoto = (index: number, field: string, value: string) => {

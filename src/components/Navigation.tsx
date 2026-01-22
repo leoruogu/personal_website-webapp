@@ -5,7 +5,7 @@ import { useState, useRef, useEffect } from 'react';
 export function Navigation() {
   const location = useLocation();
   const [artsOpen, setArtsOpen] = useState(false);
-  const artsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const artsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isActive = (path: string) => {
     return location.pathname === path;

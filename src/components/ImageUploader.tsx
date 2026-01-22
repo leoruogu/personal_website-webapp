@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Upload, Link as LinkIcon, X } from 'lucide-react';
 
 interface ImageUploaderProps {
   value: string;

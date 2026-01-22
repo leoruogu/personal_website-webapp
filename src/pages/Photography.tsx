@@ -22,7 +22,6 @@ export function Photography() {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedAlbum, setSelectedAlbum] = useState<string>('All');
   const [viewMode, setViewMode] = useState<'map' | 'masonry'>('masonry');
-  const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [description, setDescription] = useState('');
@@ -190,7 +189,7 @@ export function Photography() {
         }
       `}</style>
       {/* Header */}
-      <section className="max-w-5xl mx-auto px-6 lg:px-12 pt-8 pb-8 border-b border-stone-700">
+      <section className="max-w-6xl mx-auto px-6 lg:px-12 pt-8 pb-8 border-b border-stone-700">
         <h1 className="text-xl font-semibold text-white mb-4 tracking-tight">
           Photography
         </h1>
@@ -198,7 +197,7 @@ export function Photography() {
           <div className="h-4 w-80 bg-stone-800 animate-pulse rounded mb-6" />
         ) : (
           <p
-            className="text-sm text-stone-400 leading-relaxed max-w-2xl mb-6"
+          className="text-sm text-stone-400 leading-relaxed max-w-4xl mb-6"
             dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
           />
         )}
@@ -366,7 +365,7 @@ export function Photography() {
               <WorldMapPixel />
 
               {/* Photo Previews at Locations */}
-              {locations.map((loc, index) => {
+              {locations.map((loc) => {
                 const { x, y } = latLngToXY(loc.coordinates.lat, loc.coordinates.lng);
                 const displayPhotos = loc.photos.slice(0, 3); // Show up to 3 photos per location
                 

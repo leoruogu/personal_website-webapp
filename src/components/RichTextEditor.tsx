@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react';
-import { Bold, Italic, Underline, Link as LinkIcon, List, Type } from 'lucide-react';
 
 interface RichTextEditorProps {
   value: string;
