@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Masonry from 'react-responsive-masonry';
 import { X } from 'lucide-react';
 import { WorldMapPixel } from '../components/WorldMapPixel';
@@ -24,6 +24,7 @@ interface Photo {
 
 export function Photography() {
   const navigate = useNavigate();
+  const routeLocation = useLocation();
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedAlbum, setSelectedAlbum] = useState<string>('All');
   const [viewMode, setViewMode] = useState<'map' | 'masonry'>('map');
@@ -160,7 +161,9 @@ export function Photography() {
       imageUrl: photo.thumbnailUrl ?? photo.imageUrl ?? '',
       fullImageUrl: photo.imageUrl
     };
-    navigate(`/arts/photography/${photo.id}`, { state: { photo: detailPhoto } });
+    navigate(`/arts/photography/${photo.id}`, {
+      state: { photo: detailPhoto, from: routeLocation.pathname + routeLocation.search }
+    });
   };
 
   const MAP_LNG_SHIFT = 180;
@@ -272,7 +275,10 @@ export function Photography() {
     return { baseX, baseY, hoverX, hoverY, rotate };
   };
 
+  const isRegionModalOpen = Boolean(selectedRegion);
+
   const handleMapHover = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (isRegionModalOpen) return;
     const rect = mapRef.current?.getBoundingClientRect();
     if (!rect) return;
     const xPct = ((event.clientX - rect.left) / rect.width) * 100;
@@ -603,7 +609,7 @@ export function Photography() {
                         if (selectedRegion) return;
                         setHoveredLocation(null);
                       }}
-                      className={`group relative transition-opacity ${activeLocation && activeLocation !== loc.location ? 'opacity-35' : 'opacity-100'}`}
+                      className={`group relative transition-opacity ${isRegionModalOpen ? 'opacity-0 pointer-events-none' : activeLocation && activeLocation !== loc.location ? 'opacity-35' : 'opacity-100'}`}
                       aria-label={`View photos from ${loc.region}`}
                     >
                       {/* Photo cluster */}
@@ -658,7 +664,7 @@ export function Photography() {
                       </div>
 
                       {/* Location label on hover */}
-                      <div className={`absolute -top-10 left-1/2 -translate-x-1/2 bg-black/90 text-white text-xs px-3 py-1.5 rounded-lg whitespace-nowrap transition-opacity pointer-events-none shadow-lg z-[450] ${activeLocation === loc.location ? 'opacity-100' : 'opacity-0'}`}>
+                      <div className={`absolute -top-10 left-1/2 -translate-x-1/2 bg-black/90 text-white text-xs px-3 py-1.5 rounded-lg whitespace-nowrap transition-opacity pointer-events-none shadow-lg z-[450] ${isRegionModalOpen ? 'opacity-0' : activeLocation === loc.location ? 'opacity-100' : 'opacity-0'}`}>
                         <div className="font-medium">{loc.location}</div>
                         <div className="text-stone-400 text-[10px]">{loc.region}</div>
                       </div>

@@ -20,6 +20,7 @@ export function PhotoDetail() {
   const { id } = useParams();
   const [photo, setPhoto] = useState<Photo | null>((location.state?.photo as Photo) ?? null);
   const [loading, setLoading] = useState(!photo || !photo.fullImageUrl);
+  const from = (location.state as { from?: string } | null)?.from;
 
   useEffect(() => {
     if (!id || (photo && photo.fullImageUrl)) return;
@@ -67,13 +68,21 @@ export function PhotoDetail() {
     return null;
   }
 
+  const displaySrc = photo.fullImageUrl ?? '';
+
   return (
     <div className="fixed inset-0 z-50 bg-black">
       {/* Header */}
       <div className="absolute top-0 left-0 right-0 z-10 bg-gradient-to-b from-black/80 to-transparent">
         <div className="flex items-center justify-between p-6">
           <button
-            onClick={() => navigate('/arts/photography')}
+            onClick={() => {
+              if (from) {
+                navigate(-1);
+              } else {
+                navigate('/arts/photography');
+              }
+            }}
             className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-sm flex items-center justify-center transition-colors"
             aria-label="Close"
           >
@@ -84,13 +93,17 @@ export function PhotoDetail() {
 
       {/* Main Image */}
       <div className="w-full h-full flex items-center justify-center p-6 md:p-12">
-        <img
-          src={photo.fullImageUrl ?? photo.imageUrl}
-          alt={photo.title}
-          className="max-w-full max-h-full object-contain select-none"
-          draggable={false}
-          onContextMenu={(e) => e.preventDefault()}
-        />
+        {displaySrc ? (
+          <img
+            src={displaySrc}
+            alt={photo.title}
+            className="max-w-full max-h-full object-contain select-none"
+            draggable={false}
+            onContextMenu={(e) => e.preventDefault()}
+          />
+        ) : (
+          <div className="text-stone-400 text-sm">Loading...</div>
+        )}
       </div>
 
       {/* Navigation Arrows */}
