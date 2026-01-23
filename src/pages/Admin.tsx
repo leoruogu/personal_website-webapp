@@ -1680,7 +1680,6 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [hasMoreArtworks, setHasMoreArtworks] = useState(true);
-  const [artworksLoadingMore, setArtworksLoadingMore] = useState(false);
   const [pageDescription, setPageDescription] = useState('');
   const [pageContentId, setPageContentId] = useState<string | null>(null);
   const [pageContentError, setPageContentError] = useState('');
@@ -1688,8 +1687,6 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
   const [fullFetchError, setFullFetchError] = useState('');
   const fullFetchInFlight = useRef(new Set<string>());
   const [backfillLoading, setBackfillLoading] = useState(false);
-  const [backfillError, setBackfillError] = useState('');
-  const [backfillProgress, setBackfillProgress] = useState<{ processed: number; total: number } | null>(null);
   const artworkPageSize = 10;
   const withTimeout = <T,>(promise: PromiseLike<T>, ms: number) =>
     new Promise<T>((resolve, reject) => {
@@ -1976,50 +1973,6 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
       img.onerror = () => resolve(dataUrl);
       img.src = dataUrl;
     });
-
-  const loadMoreArtworks = async () => {
-    if (artworksLoadingMore || !hasMoreArtworks) return;
-    setArtworksLoadingMore(true);
-    setError('');
-    try {
-      const lastOrderIndex = artworks[artworks.length - 1]?.orderIndex;
-      const baseQuery = supabase
-        .from('fine_arts')
-        .select('id,title,medium,year,dimensions,thumbnail_url,description,order_index')
-        .order('order_index', { ascending: true, nullsFirst: false })
-        .order('id', { ascending: true });
-      const { data, error } =
-        typeof lastOrderIndex === 'number'
-          ? await baseQuery.gt('order_index', lastOrderIndex).limit(artworkPageSize)
-          : await baseQuery.range(artworks.length, artworks.length + artworkPageSize - 1);
-      if (error) throw error;
-      const mapped =
-        (data ?? []).map((row: any) => {
-          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
-          return {
-            id: row.id,
-            title: row.title ?? '',
-            medium: row.medium ?? '',
-            year: row.year !== null && row.year !== undefined ? String(row.year) : '',
-            dimensions: row.dimensions ?? '',
-            imageUrl: undefined,
-            thumbnailUrl: row.thumbnail_url ?? '',
-            description: row.description ?? '',
-            orderIndex
-          };
-        });
-      setArtworks((prev) => {
-        const seen = new Set(prev.map((item) => item.id));
-        const next = mapped.filter((item) => !item.id || !seen.has(item.id));
-        return [...prev, ...next];
-      });
-      setHasMoreArtworks(mapped.length === artworkPageSize);
-    } catch (err: any) {
-      setError(err?.message ?? String(err));
-    } finally {
-      setArtworksLoadingMore(false);
-    }
-  };
 
   const backfillThumbnails = async () => {
     if (backfillLoading) return;
@@ -2443,8 +2396,6 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   }>>([]);
   const [bulkError, setBulkError] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
-  const [hasMorePhotos, setHasMorePhotos] = useState(true);
-  const [photosLoadingMore, setPhotosLoadingMore] = useState(false);
   const photoPageSize = 2000;
   const lastLookupRef = useRef(0);
   const [fullFetchError, setFullFetchError] = useState('');
@@ -2506,7 +2457,7 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
             };
           });
         setPhotos(mapped);
-        setHasMorePhotos(false);
+        // load everything up front
       } catch (err: any) {
         if (!isMounted) return;
         setError(err?.message ?? String(err));
@@ -3116,56 +3067,6 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
         setBackfillError(err?.message ?? String(err));
       } finally {
         setBackfillLoading(false);
-      }
-    };
-
-    const loadMorePhotos = async () => {
-      if (photosLoadingMore || !hasMorePhotos) return;
-      setPhotosLoadingMore(true);
-      setError('');
-      try {
-        const lastOrderIndex = photos[photos.length - 1]?.orderIndex;
-        const baseQuery = supabase
-          .from('photos')
-          .select('id,title,thumbnail_url,category,album,location,date,latitude,longitude,map_x,map_y,order_index')
-          .order('order_index', { ascending: true, nullsFirst: false })
-          .order('id', { ascending: true });
-          const { data, error } = await withTimeout(
-            typeof lastOrderIndex === 'number'
-              ? baseQuery.gt('order_index', lastOrderIndex).limit(photoPageSize)
-              : baseQuery.range(photos.length, photos.length + photoPageSize - 1),
-          20000
-        );
-      if (error) throw error;
-        const mapped =
-          (data ?? []).map((row: any) => {
-            const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
-            return {
-              id: row.id,
-              title: row.title ?? '',
-              imageUrl: undefined,
-              thumbnailUrl: row.thumbnail_url ?? '',
-                category: row.category ?? '',
-                album: row.album ?? '',
-                location: row.location ?? '',
-                date: row.date ?? '',
-              latitude: row.latitude !== null && row.latitude !== undefined ? String(row.latitude) : '',
-              longitude: row.longitude !== null && row.longitude !== undefined ? String(row.longitude) : '',
-              mapX: row.map_x !== null && row.map_x !== undefined ? Number(row.map_x) : null,
-              mapY: row.map_y !== null && row.map_y !== undefined ? Number(row.map_y) : null,
-              orderIndex
-            };
-        });
-      setPhotos((prev) => {
-        const seen = new Set(prev.map((item) => item.id));
-        const next = mapped.filter((item) => !item.id || !seen.has(item.id));
-        return [...prev, ...next];
-      });
-        setHasMorePhotos(mapped.length === photoPageSize);
-      } catch (err: any) {
-        setError(err?.message ?? String(err));
-      } finally {
-        setPhotosLoadingMore(false);
       }
     };
 

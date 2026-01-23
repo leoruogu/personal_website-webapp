@@ -20,12 +20,9 @@ export function FineArts() {
   const [fineArts, setFineArts] = useState<FineArt[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
   const [description, setDescription] = useState('');
   const [descLoading, setDescLoading] = useState(true);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
-  const [ratioMap, setRatioMap] = useState<Record<string, number>>({});
   const [initialLayoutReady, setInitialLayoutReady] = useState(false);
   const [columnCount, setColumnCount] = useState(3);
   const [fullFetchError, setFullFetchError] = useState('');
@@ -79,7 +76,7 @@ export function FineArts() {
           };
         });
         setFineArts(mapped);
-        setHasMore(false);
+        // load everything up front
       } catch (err: any) {
         if (!isMounted) return;
         setError(err?.message ?? String(err));
@@ -244,8 +241,6 @@ export function FineArts() {
     });
     return cols;
   };
-
-  const loadMore = async () => {};
 
   return (
     <div className="min-h-screen">

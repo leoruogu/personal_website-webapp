@@ -29,12 +29,9 @@ export function Photography() {
   const [viewMode, setViewMode] = useState<'map' | 'masonry'>('map');
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
   const [description, setDescription] = useState('');
   const [descLoading, setDescLoading] = useState(true);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
-  const pageSize = 2000;
   const withTimeout = <T,>(promise: PromiseLike<T>, ms: number) =>
     new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
@@ -55,7 +52,6 @@ export function Photography() {
   const fullFetchInFlight = useRef(new Set<string>());
   const [hoveredLocation, setHoveredLocation] = useState<string | null>(null);
   const mapRef = useRef<HTMLDivElement | null>(null);
-  const shuffleSeed = useRef(Math.random().toString(36).slice(2, 10));
   const [masonryShuffleSeed, setMasonryShuffleSeed] = useState(
     () => Math.random().toString(36).slice(2, 10)
   );
@@ -103,7 +99,7 @@ export function Photography() {
             };
           });
         setPhotos(mapped);
-        setHasMore(false);
+        // load everything up front
       } catch (err: any) {
         if (!isMounted) return;
         setError(err?.message ?? String(err));
@@ -282,17 +278,19 @@ export function Photography() {
     const xPct = ((event.clientX - rect.left) / rect.width) * 100;
     const yPct = ((event.clientY - rect.top) / rect.height) * 100;
     const HOVER_RADIUS = 6;
-    let nearest: { location: string; dist: number } | null = null;
-    positionedLocations.forEach((loc) => {
+    let nearestLocation: string | null = null;
+    let nearestDist = Number.POSITIVE_INFINITY;
+    for (const loc of positionedLocations) {
       const dx = loc.x - xPct;
       const dy = loc.y - yPct;
       const dist = Math.hypot(dx, dy);
-      if (!nearest || dist < nearest.dist) {
-        nearest = { location: loc.location, dist };
+      if (dist < nearestDist) {
+        nearestDist = dist;
+        nearestLocation = loc.location;
       }
-    });
-    if (nearest && nearest.dist <= HOVER_RADIUS) {
-      setHoveredLocation(nearest.location);
+    }
+    if (nearestLocation && nearestDist <= HOVER_RADIUS) {
+      setHoveredLocation(nearestLocation);
     } else {
       setHoveredLocation(null);
     }
@@ -376,52 +374,6 @@ export function Photography() {
     };
   }, [photos, withTimeout]);
 
-  const loadMore = async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    setError('');
-    try {
-      const lastOrderIndex = photos[photos.length - 1]?.orderIndex;
-      const baseQuery = supabase
-        .from('photos')
-        .select('id,title,thumbnail_url,category,album,location,date,latitude,longitude,map_x,map_y,order_index')
-        .order('order_index', { ascending: true, nullsFirst: false })
-        .order('id', { ascending: true });
-      const { data, error } =
-        typeof lastOrderIndex === 'number'
-          ? await baseQuery.gt('order_index', lastOrderIndex).limit(pageSize)
-          : await baseQuery.range(photos.length, photos.length + pageSize - 1);
-      if (error) throw error;
-      const mapped =
-        (data ?? []).map((row: any) => {
-          const lat = row.latitude ?? row.lat ?? null;
-          const lng = row.longitude ?? row.lng ?? null;
-          const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
-          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
-          const thumbnailUrl = row.thumbnail_url ?? '';
-          return {
-            id: row.id,
-            title: row.title ?? '',
-            imageUrl: undefined,
-            thumbnailUrl,
-            category: row.category ?? '',
-            album: row.album ?? '',
-            location: row.location ?? '',
-            date: row.date ?? '',
-            coordinates: hasCoords ? { lat: Number(lat), lng: Number(lng) } : undefined,
-            mapX: row.map_x !== null && row.map_x !== undefined ? Number(row.map_x) : null,
-            mapY: row.map_y !== null && row.map_y !== undefined ? Number(row.map_y) : null,
-            orderIndex
-          };
-        });
-      setPhotos((prev) => [...prev, ...mapped]);
-      setHasMore(mapped.length === pageSize);
-    } catch (err: any) {
-      setError(err?.message ?? String(err));
-    } finally {
-      setLoadingMore(false);
-    }
-  };
 
   return (
     <div className="min-h-screen bg-black">
