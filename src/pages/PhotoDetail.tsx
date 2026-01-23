@@ -7,6 +7,7 @@ interface Photo {
   id: string;
   title: string;
   imageUrl: string;
+  fullImageUrl?: string;
   category: string;
   album: string;
   location?: string;
@@ -18,16 +19,16 @@ export function PhotoDetail() {
   const navigate = useNavigate();
   const { id } = useParams();
   const [photo, setPhoto] = useState<Photo | null>((location.state?.photo as Photo) ?? null);
-  const [loading, setLoading] = useState(!photo);
+  const [loading, setLoading] = useState(!photo || !photo.fullImageUrl);
 
   useEffect(() => {
-    if (photo || !id) return;
+    if (!id || (photo && photo.fullImageUrl)) return;
     let isMounted = true;
 
     const load = async () => {
       const { data } = await supabase
         .from('photos')
-        .select('id,title,image_url,category,album,location,date')
+        .select('id,title,image_url,thumbnail_url,category,album,location,date')
         .eq('id', id)
         .maybeSingle();
       if (!isMounted) return;
@@ -38,7 +39,8 @@ export function PhotoDetail() {
       setPhoto({
         id: data.id,
         title: data.title ?? '',
-        imageUrl: data.image_url ?? '',
+        imageUrl: data.thumbnail_url ?? photo?.imageUrl ?? '',
+        fullImageUrl: data.image_url ?? '',
         category: data.category ?? '',
         album: data.album ?? '',
         location: data.location ?? '',
@@ -83,7 +85,7 @@ export function PhotoDetail() {
       {/* Main Image */}
       <div className="w-full h-full flex items-center justify-center p-6 md:p-12">
         <img
-          src={photo.imageUrl}
+          src={photo.fullImageUrl ?? photo.imageUrl}
           alt={photo.title}
           className="max-w-full max-h-full object-contain select-none"
           draggable={false}
@@ -111,20 +113,25 @@ export function PhotoDetail() {
         <div className="p-6 md:p-8 max-w-4xl mx-auto">
           <h2 className="text-white text-2xl font-semibold mb-2">{photo.title}</h2>
           <div className="flex flex-wrap items-center gap-3 text-stone-300">
-            <span className="px-2.5 py-1 bg-white/10 rounded text-sm">{photo.category}</span>
-            <span className="px-2.5 py-1 bg-white/10 rounded text-sm">{photo.album}</span>
-            {photo.location ? (
-              <>
-                <span className="text-stone-500">?</span>
-                <span className="text-sm">{photo.location}</span>
-              </>
-            ) : null}
-            {photo.date ? (
-              <>
-                <span className="text-stone-500">?</span>
-                <span className="text-sm">{photo.date}</span>
-              </>
-            ) : null}
+            {[photo.category, photo.album]
+              .filter((value) =>
+                typeof value === 'string' ? value.trim().length > 0 : value !== null && value !== undefined
+              )
+              .map((value, index) => (
+                <span key={`${String(value)}-${index}`} className="px-2.5 py-1 bg-white/10 rounded text-sm">
+                  {String(value)}
+                </span>
+              ))}
+            {[photo.location, photo.date]
+              .filter((value) =>
+                typeof value === 'string' ? value.trim().length > 0 : value !== null && value !== undefined
+              )
+              .map((value, index, items) => (
+                <span key={`${String(value)}-${index}`} className="text-sm">
+                  {String(value)}
+                  {index < items.length - 1 ? ' •' : ''}
+                </span>
+              ))}
           </div>
         </div>
       </div>

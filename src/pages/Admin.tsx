@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { ImageUploader } from '../components/ImageUploader';
 import { EXPERIENCE_CATEGORIES, PROJECT_TYPES } from '../lib/constants';
 import { supabase } from '../lib/supabase';
 import { formatHtmlForDisplay, normalizeToLineBreakHtml } from '../lib/html';
+import pacificMap from '../assets/pacific-centered-world-map.png';
 
 type Section = 'home' | 'products' | 'career' | 'other-things' | 'fine-arts' | 'photography';
 
@@ -1670,7 +1671,8 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
     medium: string;
     year: string;
     dimensions: string;
-    imageUrl: string;
+    imageUrl?: string;
+    thumbnailUrl?: string;
     description: string;
     orderIndex?: number | null;
   }>>([]);
@@ -1683,14 +1685,32 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
   const [pageContentId, setPageContentId] = useState<string | null>(null);
   const [pageContentError, setPageContentError] = useState('');
   const [pageContentSaving, setPageContentSaving] = useState(false);
+  const [fullFetchError, setFullFetchError] = useState('');
+  const fullFetchInFlight = useRef(new Set<string>());
+  const [backfillLoading, setBackfillLoading] = useState(false);
+  const [backfillError, setBackfillError] = useState('');
+  const [backfillProgress, setBackfillProgress] = useState<{ processed: number; total: number } | null>(null);
   const artworkPageSize = 10;
+  const withTimeout = <T,>(promise: PromiseLike<T>, ms: number) =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
+      Promise.resolve(promise)
+        .then((value) => {
+          clearTimeout(timer);
+          resolve(value);
+        })
+        .catch((err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+    });
 
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
       const { data, error } = await supabase
         .from('fine_arts')
-        .select('id,title,medium,year,dimensions,image_url,description,order_index')
+        .select('id,title,medium,year,dimensions,thumbnail_url,description,order_index')
         .order('order_index', { ascending: true, nullsFirst: false })
         .order('id', { ascending: true })
         .range(0, artworkPageSize - 1);
@@ -1710,7 +1730,8 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
             medium: row.medium ?? '',
             year: row.year !== null && row.year !== undefined ? String(row.year) : '',
             dimensions: row.dimensions ?? '',
-            imageUrl: row.image_url ?? row.imageUrl ?? '',
+            imageUrl: undefined,
+            thumbnailUrl: row.thumbnail_url ?? '',
             description: row.description ?? '',
             orderIndex
           };
@@ -1789,15 +1810,18 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
       items.forEach((artwork, index) => {
         const yearValue = artwork.year?.trim();
         const yearNumber = yearValue ? Number(yearValue) : null;
-        const base = {
+        const base: Record<string, unknown> = {
           title: artwork.title,
           medium: artwork.medium,
           year: Number.isFinite(yearNumber) ? yearNumber : null,
           dimensions: artwork.dimensions,
-          image_url: artwork.imageUrl || null,
+          thumbnail_url: artwork.thumbnailUrl || null,
           description: artwork.description || null,
           order_index: index
         };
+        if (artwork.imageUrl !== undefined) {
+          base.image_url = artwork.imageUrl || null;
+        }
 
         if (artwork.id !== undefined && artwork.id !== null) {
           existingPayload.push({ id: artwork.id, ...base });
@@ -1839,9 +1863,12 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
       medium: artwork.medium,
       year: Number.isFinite(yearNumber) ? yearNumber : null,
       dimensions: artwork.dimensions,
-      image_url: artwork.imageUrl || null,
+      thumbnail_url: artwork.thumbnailUrl || null,
       description: artwork.description || null
     };
+    if (artwork.imageUrl !== undefined) {
+      payload.image_url = artwork.imageUrl || null;
+    }
 
     try {
       if (artwork.id !== undefined && artwork.id !== null) {
@@ -1860,7 +1887,12 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
           setArtworks((prev) => {
             const next = [...prev];
             if (next[index]) {
-              next[index] = { ...next[index], id: newId };
+              next[index] = {
+                ...next[index],
+                id: newId,
+                thumbnailUrl: String(payload.thumbnail_url ?? ''),
+                imageUrl: String(payload.image_url ?? '')
+              };
             }
             return next;
           });
@@ -1898,7 +1930,10 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
   };
 
   const addArtwork = () => {
-    setArtworks([...artworks, { title: '', medium: '', year: '', dimensions: '', imageUrl: '', description: '' }]);
+    setArtworks([
+      ...artworks,
+      { title: '', medium: '', year: '', dimensions: '', imageUrl: '', thumbnailUrl: '', description: '' }
+    ]);
     setEditingIndex(artworks.length);
   };
 
@@ -1913,6 +1948,35 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
     setEditingIndex(to);
   };
 
+  const readBlobAsDataUrl = (blob: Blob) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(new Error('Failed to read file.'));
+      reader.readAsDataURL(blob);
+    });
+
+  const createThumbnailDataUrl = (dataUrl: string, maxSize = 480) =>
+    new Promise<string>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const { width, height } = img;
+        const scale = Math.min(1, maxSize / Math.max(width, height));
+        const targetWidth = Math.max(1, Math.round(width * scale));
+        const targetHeight = Math.max(1, Math.round(height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+        }
+        resolve(canvas.toDataURL('image/jpeg', 0.7));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+
   const loadMoreArtworks = async () => {
     if (artworksLoadingMore || !hasMoreArtworks) return;
     setArtworksLoadingMore(true);
@@ -1921,7 +1985,7 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
       const lastOrderIndex = artworks[artworks.length - 1]?.orderIndex;
       const baseQuery = supabase
         .from('fine_arts')
-        .select('id,title,medium,year,dimensions,image_url,description,order_index')
+        .select('id,title,medium,year,dimensions,thumbnail_url,description,order_index')
         .order('order_index', { ascending: true, nullsFirst: false })
         .order('id', { ascending: true });
       const { data, error } =
@@ -1938,7 +2002,8 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
             medium: row.medium ?? '',
             year: row.year !== null && row.year !== undefined ? String(row.year) : '',
             dimensions: row.dimensions ?? '',
-            imageUrl: row.image_url ?? row.imageUrl ?? '',
+            imageUrl: undefined,
+            thumbnailUrl: row.thumbnail_url ?? '',
             description: row.description ?? '',
             orderIndex
           };
@@ -1956,6 +2021,160 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
     }
   };
 
+  const backfillThumbnails = async () => {
+    if (backfillLoading) return;
+    setBackfillLoading(true);
+    setBackfillError('');
+    setBackfillProgress({ processed: 0, total: 0 });
+    try {
+      const { data, error } = await withTimeout(
+        supabase
+          .from('fine_arts')
+          .select('id,image_url,thumbnail_url')
+          .is('thumbnail_url', null),
+        30000
+      );
+      if (error) throw error;
+      const items = (data ?? []).filter((row: any) => row.image_url);
+      setBackfillProgress({ processed: 0, total: items.length });
+      if (items.length === 0) {
+        setBackfillLoading(false);
+        return;
+      }
+
+      const chunkSize = 5;
+      for (let i = 0; i < items.length; i += chunkSize) {
+        const chunk = items.slice(i, i + chunkSize);
+        const updates: Array<{ id: string; thumbnail_url: string }> = [];
+        for (const row of chunk) {
+          const sourceUrl: string = row.image_url;
+          let dataUrl = sourceUrl;
+          if (!/^data:/i.test(sourceUrl)) {
+            const response = await fetch(sourceUrl);
+            if (!response.ok) {
+              throw new Error(`Failed to fetch image for ${row.id}`);
+            }
+            const blob = await response.blob();
+            dataUrl = await readBlobAsDataUrl(blob);
+          }
+          const thumbnailUrl = await createThumbnailDataUrl(dataUrl, 480);
+          updates.push({ id: row.id, thumbnail_url: thumbnailUrl });
+        }
+
+        if (updates.length > 0) {
+          const { error: updateError } = await supabase.from('fine_arts').upsert(updates).select('id');
+          if (updateError) throw updateError;
+          setArtworks((prev) =>
+            prev.map((artwork) => {
+              const match = updates.find((u) => u.id === artwork.id);
+              return match ? { ...artwork, thumbnailUrl: match.thumbnail_url } : artwork;
+            })
+          );
+        }
+
+        setBackfillProgress((prev) =>
+          prev
+            ? { processed: Math.min(prev.processed + chunk.length, prev.total), total: prev.total }
+            : { processed: chunk.length, total: items.length }
+        );
+      }
+    } catch (err: any) {
+      setBackfillError(err?.message ?? String(err));
+    } finally {
+      setBackfillLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const ids = artworks
+      .filter((artwork) => artwork.id && !artwork.imageUrl && !fullFetchInFlight.current.has(artwork.id))
+      .map((artwork) => artwork.id as string);
+    if (ids.length === 0) return;
+
+    let cancelled = false;
+    const chunkSize = 1;
+    const fetchFullUrls = async () => {
+      setFullFetchError('');
+      for (let i = 0; i < ids.length; i += chunkSize) {
+        const chunk = ids.slice(i, i + chunkSize);
+        chunk.forEach((id) => fullFetchInFlight.current.add(id));
+        try {
+          const { data, error } = await withTimeout(
+            supabase.from('fine_arts').select('id,image_url').in('id', chunk),
+            20000
+          );
+          if (cancelled) return;
+          if (error) {
+            setFullFetchError(error.message);
+            return;
+          }
+          setArtworks((prev) =>
+            prev.map((artwork) => {
+              const match = (data ?? []).find((row: any) => row.id === artwork.id);
+              if (!match) return artwork;
+              return {
+                ...artwork,
+                imageUrl: match.image_url ?? artwork.imageUrl
+              };
+            })
+          );
+        } catch (err: any) {
+          if (cancelled) return;
+          setFullFetchError(err?.message ?? String(err));
+          return;
+        }
+      }
+    };
+
+    fetchFullUrls();
+    return () => {
+      cancelled = true;
+    };
+  }, [artworks]);
+
+  useEffect(() => {
+    if (editingIndex === null) return;
+    const current = artworks[editingIndex];
+    if (!current?.id || current.imageUrl !== undefined) return;
+    let isMounted = true;
+    const load = async () => {
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+            .from('fine_arts')
+            .select('image_url,thumbnail_url')
+            .eq('id', current.id)
+            .maybeSingle(),
+          20000
+        );
+        if (!isMounted) return;
+        if (error) {
+          setError(error.message);
+          return;
+        }
+        if (!data) return;
+        setArtworks((prev) => {
+          const next = [...prev];
+          const target = next[editingIndex];
+          if (!target) return prev;
+          next[editingIndex] = {
+            ...target,
+            imageUrl: data.image_url ?? '',
+            thumbnailUrl: data.thumbnail_url ?? target.thumbnailUrl ?? ''
+          };
+          return next;
+        });
+      } catch (err: any) {
+        if (!isMounted) return;
+        setError(err?.message ?? String(err));
+      }
+    };
+    load();
+    return () => {
+      isMounted = false;
+    };
+  }, [editingIndex, artworks]);
+
   return (
     <div className="bg-white border-2 border-gray-400 p-3">
       <div className="bg-gray-300 border border-gray-400 px-2 py-1 mb-3 -m-3 mb-3 flex items-center justify-between">
@@ -1967,6 +2186,13 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
             disabled={saving}
           >
             SAVE ORDER
+          </button>
+          <button
+            onClick={backfillThumbnails}
+            className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
+            disabled={backfillLoading}
+          >
+            {backfillLoading ? 'BACKFILLING...' : 'BACKFILL THUMBS'}
           </button>
           <button
             onClick={addArtwork}
@@ -2006,8 +2232,13 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
           ERROR: {error}
         </div>
       )}
+      {fullFetchError ? (
+        <div className="mb-3 bg-yellow-100 border border-yellow-400 px-2 py-1 text-xs font-mono">
+          WARNING: {fullFetchError}
+        </div>
+      ) : null}
 
-      {editingIndex !== null && (
+        {editingIndex !== null && (
         <div className="border border-gray-400 p-2 mb-3">
           <div className="space-y-2">
             <div className="flex items-center justify-between mb-2 pb-2 border-b border-gray-300">
@@ -2048,7 +2279,24 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
             <ImageUploader
               value={artworks[editingIndex]?.imageUrl || ''}
               onChange={(url) => updateArtwork(editingIndex, 'imageUrl', url)}
+              onUploadComplete={({ thumbnailUrl }) =>
+                updateArtwork(editingIndex, 'thumbnailUrl', thumbnailUrl)
+              }
               label="Artwork Image"
+              maxSize={2000}
+              quality={0.8}
+              allowUrlUpload={false}
+              edgeTable="fine_arts"
+            />
+            <ImageUploader
+              value={artworks[editingIndex]?.thumbnailUrl || ''}
+              onChange={(url) => updateArtwork(editingIndex, 'thumbnailUrl', url)}
+              label="Thumbnail Image"
+              maxSize={800}
+              quality={0.7}
+              storageBucket="fine-arts-thumb"
+              pathPrefix="thumbs"
+              allowUrlUpload={false}
             />
             <div className="grid grid-cols-3 gap-2">
               <div>
@@ -2120,9 +2368,9 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
               onClick={() => setEditingIndex(index)}
               className="border border-gray-400 p-1 cursor-pointer hover:bg-gray-50 transition-colors"
             >
-              {artwork.imageUrl ? (
+              {artwork.imageUrl || artwork.thumbnailUrl ? (
                 <img
-                  src={artwork.imageUrl}
+                  src={artwork.imageUrl || artwork.thumbnailUrl}
                   alt={artwork.title}
                   className="w-full aspect-square object-cover border border-gray-300 mb-1"
                 />
@@ -2141,15 +2389,8 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
         )}
       </div>
       {hasMoreArtworks ? (
-        <div className="flex justify-center mt-4">
-          <button
-            type="button"
-            onClick={loadMoreArtworks}
-            className="bg-gray-200 border border-gray-400 px-3 py-1 text-xs font-mono hover:bg-gray-300"
-            disabled={artworksLoadingMore}
-          >
-            {artworksLoadingMore ? 'LOADING...' : 'LOAD MORE'}
-          </button>
+        <div className="flex justify-center mt-4 text-xs font-mono text-gray-500">
+          More artworks available. Scroll to see more.
         </div>
       ) : null}
     </div>
@@ -2161,13 +2402,16 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   const [photos, setPhotos] = useState<Array<{
     id?: string;
     title: string;
-    imageUrl: string;
+    imageUrl?: string;
+    thumbnailUrl?: string;
     category: string;
     album: string;
     location: string;
     date: string;
     latitude: string;
     longitude: string;
+    mapX?: number | null;
+    mapY?: number | null;
     orderIndex?: number | null;
   }>>([]);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -2180,10 +2424,17 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState('');
   const [showBulkUpload, setShowBulkUpload] = useState(false);
+  const [showPinLocations, setShowPinLocations] = useState(false);
+  const [pinSelection, setPinSelection] = useState<string | null>(null);
+  const [pinSaving, setPinSaving] = useState(false);
+  const [pinError, setPinError] = useState('');
+  const pinMapRef = useRef<HTMLDivElement | null>(null);
   const [bulkItems, setBulkItems] = useState<Array<{
     id: string;
     name: string;
     previewUrl: string;
+    imageUrl: string;
+    thumbnailUrl: string;
     title: string;
     location: string;
     date: string;
@@ -2194,43 +2445,72 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   const [bulkSaving, setBulkSaving] = useState(false);
   const [hasMorePhotos, setHasMorePhotos] = useState(true);
   const [photosLoadingMore, setPhotosLoadingMore] = useState(false);
-  const photoPageSize = 10;
+  const photoPageSize = 2000;
   const lastLookupRef = useRef(0);
-
-  useEffect(() => {
-    let isMounted = true;
-    const load = async () => {
-      const { data, error } = await supabase
-        .from('photos')
-        .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
-        .order('order_index', { ascending: true, nullsFirst: false })
-        .order('id', { ascending: true })
-        .range(0, photoPageSize - 1);
-
-      if (!isMounted) return;
-      if (error) {
-        setError(error.message);
-        return;
-      }
-
-      const mapped =
-        (data ?? []).map((row: any) => {
-          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
-          return {
-            id: row.id,
-            title: row.title ?? '',
-            imageUrl: row.image_url ?? row.imageUrl ?? '',
-            category: row.category ?? '',
-            album: row.album ?? '',
-            location: row.location ?? '',
-            date: row.date ?? '',
-            latitude: row.latitude !== null && row.latitude !== undefined ? String(row.latitude) : '',
-            longitude: row.longitude !== null && row.longitude !== undefined ? String(row.longitude) : '',
-            orderIndex
-          };
+  const [fullFetchError, setFullFetchError] = useState('');
+  const fullFetchInFlight = useRef(new Set<string>());
+  const [backfillLoading, setBackfillLoading] = useState(false);
+  const [backfillError, setBackfillError] = useState('');
+  const [backfillProgress, setBackfillProgress] = useState<{ processed: number; total: number } | null>(null);
+  const withTimeout = <T,>(promise: PromiseLike<T>, ms: number) =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
+      Promise.resolve(promise)
+        .then((value) => {
+          clearTimeout(timer);
+          resolve(value);
+        })
+        .catch((err) => {
+          clearTimeout(timer);
+          reject(err);
         });
-      setPhotos(mapped);
-      setHasMorePhotos(mapped.length === photoPageSize);
+    });
+
+  useEffect(() => {
+    let isMounted = true;
+    const load = async () => {
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+          .from('photos')
+          .select('id,title,thumbnail_url,category,album,location,date,latitude,longitude,map_x,map_y,order_index')
+          .order('order_index', { ascending: true, nullsFirst: false })
+            .order('id', { ascending: true })
+            .range(0, photoPageSize - 1),
+            20000
+          );
+
+        if (!isMounted) return;
+        if (error) {
+          setError(error.message);
+          return;
+        }
+
+        const mapped =
+          (data ?? []).map((row: any) => {
+            const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+            return {
+              id: row.id,
+              title: row.title ?? '',
+              imageUrl: undefined,
+              thumbnailUrl: row.thumbnail_url ?? '',
+              category: row.category ?? '',
+              album: row.album ?? '',
+              location: row.location ?? '',
+              date: row.date ?? '',
+              latitude: row.latitude !== null && row.latitude !== undefined ? String(row.latitude) : '',
+              longitude: row.longitude !== null && row.longitude !== undefined ? String(row.longitude) : '',
+              mapX: row.map_x !== null && row.map_x !== undefined ? Number(row.map_x) : null,
+              mapY: row.map_y !== null && row.map_y !== undefined ? Number(row.map_y) : null,
+              orderIndex
+            };
+          });
+        setPhotos(mapped);
+        setHasMorePhotos(false);
+      } catch (err: any) {
+        if (!isMounted) return;
+        setError(err?.message ?? String(err));
+      }
     };
 
     load();
@@ -2242,19 +2522,27 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
-      const { data, error } = await supabase
-        .from('page_content')
-        .select('id,description')
-        .eq('page', 'photography')
-        .maybeSingle();
-      if (!isMounted) return;
-      if (error) {
-        setPageContentError(error.message);
-        return;
-      }
-      if (data) {
-        setPageContentId((data as any).id ?? null);
-        setPageDescription((data as any).description ?? '');
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+            .from('page_content')
+              .select('id,description')
+              .eq('page', 'photography')
+              .maybeSingle(),
+            20000
+          );
+        if (!isMounted) return;
+        if (error) {
+          setPageContentError(error.message);
+          return;
+        }
+        if (data) {
+          setPageContentId((data as any).id ?? null);
+          setPageDescription((data as any).description ?? '');
+        }
+      } catch (err: any) {
+        if (!isMounted) return;
+        setPageContentError(err?.message ?? String(err));
       }
     };
 
@@ -2263,6 +2551,93 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
       isMounted = false;
     };
   }, []);
+
+  const locationPins = useMemo(() => {
+    const map = new Map<
+      string,
+      { location: string; count: number; sumX: number; sumY: number; countX: number; countY: number }
+    >();
+    photos.forEach((photo) => {
+      const key = photo.location.trim();
+      if (!key) return;
+      const entry = map.get(key) ?? {
+        location: key,
+        count: 0,
+        sumX: 0,
+        sumY: 0,
+        countX: 0,
+        countY: 0
+      };
+      entry.count += 1;
+      if (Number.isFinite(photo.mapX)) {
+        entry.sumX += Number(photo.mapX);
+        entry.countX += 1;
+      }
+      if (Number.isFinite(photo.mapY)) {
+        entry.sumY += Number(photo.mapY);
+        entry.countY += 1;
+      }
+      map.set(key, entry);
+    });
+    return Array.from(map.values())
+      .map((entry) => ({
+        location: entry.location,
+        count: entry.count,
+        mapX: entry.countX ? entry.sumX / entry.countX : null,
+        mapY: entry.countY ? entry.sumY / entry.countY : null
+      }))
+      .sort((a, b) => a.location.localeCompare(b.location));
+  }, [photos]);
+
+  const applyPinToLocation = (location: string, xPct: number, yPct: number) => {
+    setPhotos((prev) =>
+      prev.map((photo) =>
+        photo.location === location ? { ...photo, mapX: xPct, mapY: yPct } : photo
+      )
+    );
+  };
+
+  const handlePinMapClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!pinSelection) {
+      setPinError('Select a location first.');
+      return;
+    }
+    const rect = pinMapRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const xPct = ((event.clientX - rect.left) / rect.width) * 100;
+    const yPct = ((event.clientY - rect.top) / rect.height) * 100;
+    const x = Math.min(100, Math.max(0, xPct));
+    const y = Math.min(100, Math.max(0, yPct));
+    setPinError('');
+    applyPinToLocation(pinSelection, x, y);
+  };
+
+  const saveLocationPins = async () => {
+    const pins = locationPins.filter(
+      (pin) => Number.isFinite(pin.mapX) && Number.isFinite(pin.mapY)
+    );
+    if (pins.length === 0) {
+      setPinError('No pinned locations to save yet.');
+      return;
+    }
+    setPinSaving(true);
+    setPinError('');
+    try {
+      for (const pin of pins) {
+        const { error } = await supabase
+          .from('photos')
+          .update({ map_x: pin.mapX, map_y: pin.mapY })
+          .eq('location', pin.location);
+        if (error) throw error;
+      }
+      onSave();
+      setShowPinLocations(false);
+    } catch (err: any) {
+      setPinError(err?.message ?? String(err));
+    } finally {
+      setPinSaving(false);
+    }
+  };
 
   const savePageDescription = async () => {
     setPageContentSaving(true);
@@ -2306,17 +2681,22 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
         const dateValue = photo.date?.trim();
         const latitude = latitudeValue ? Number(latitudeValue) : null;
         const longitude = longitudeValue ? Number(longitudeValue) : null;
-        const base = {
+        const base: Record<string, unknown> = {
           title: photo.title,
-          image_url: photo.imageUrl || null,
+          thumbnail_url: photo.thumbnailUrl || null,
           category: photo.category || null,
           album: photo.album || null,
           location: photo.location || null,
           date: dateValue || null,
           latitude: Number.isFinite(latitude) ? latitude : null,
           longitude: Number.isFinite(longitude) ? longitude : null,
+          map_x: Number.isFinite(photo.mapX) ? photo.mapX : null,
+          map_y: Number.isFinite(photo.mapY) ? photo.mapY : null,
           order_index: index
         };
+        if (photo.imageUrl !== undefined) {
+          base.image_url = photo.imageUrl || null;
+        }
 
         if (photo.id !== undefined && photo.id !== null) {
           existingPayload.push({ id: photo.id, ...base });
@@ -2351,22 +2731,27 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     setSaving(true);
     setError('');
 
-    try {
-      const latitudeValue = photo.latitude?.trim();
-      const longitudeValue = photo.longitude?.trim();
-      const dateValue = photo.date?.trim();
-      const latitude = latitudeValue ? Number(latitudeValue) : null;
-      const longitude = longitudeValue ? Number(longitudeValue) : null;
-      const payload: Record<string, unknown> = {
-        title: photo.title,
-        image_url: photo.imageUrl || null,
-        category: photo.category || null,
-        album: photo.album || null,
-        location: photo.location || null,
-        date: dateValue || null,
-        latitude: Number.isFinite(latitude) ? latitude : null,
-        longitude: Number.isFinite(longitude) ? longitude : null
-      };
+      try {
+        const latitudeValue = photo.latitude?.trim();
+        const longitudeValue = photo.longitude?.trim();
+        const dateValue = photo.date?.trim();
+        const latitude = latitudeValue ? Number(latitudeValue) : null;
+        const longitude = longitudeValue ? Number(longitudeValue) : null;
+        const payload: Record<string, unknown> = {
+          title: photo.title,
+          thumbnail_url: photo.thumbnailUrl || null,
+          category: photo.category || null,
+          album: photo.album || null,
+          location: photo.location || null,
+          date: dateValue || null,
+          latitude: Number.isFinite(latitude) ? latitude : null,
+          longitude: Number.isFinite(longitude) ? longitude : null,
+          map_x: Number.isFinite(photo.mapX) ? photo.mapX : null,
+          map_y: Number.isFinite(photo.mapY) ? photo.mapY : null
+        };
+        if (photo.imageUrl !== undefined) {
+          payload.image_url = photo.imageUrl || null;
+        }
 
       if (photo.id !== undefined && photo.id !== null) {
         const { error } = await supabase.from('photos').update(payload).eq('id', photo.id);
@@ -2377,19 +2762,19 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
           .select('id', { count: 'exact', head: true });
         if (countError) throw countError;
         payload.order_index = count ?? 0;
-        const { data, error } = await supabase.from('photos').insert([payload]).select('id');
-        if (error) throw error;
-        const newId = (data ?? [])[0]?.id ?? null;
-        if (newId) {
-          setPhotos((prev) => {
-            const next = [...prev];
-            if (next[index]) {
-              next[index] = { ...next[index], id: newId };
-            }
-            return next;
-          });
+          const { data, error } = await supabase.from('photos').insert([payload]).select('id');
+          if (error) throw error;
+          const newId = (data ?? [])[0]?.id ?? null;
+          if (newId) {
+            setPhotos((prev) => {
+              const next = [...prev];
+              if (next[index]) {
+                next[index] = { ...next[index], id: newId };
+              }
+              return next;
+            });
+          }
         }
-      }
 
       setEditingIndex(null);
       onSave();
@@ -2421,30 +2806,66 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     }
   };
 
-  const readFileAsDataUrl = (file: File) =>
-    new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result ?? ''));
-      reader.onerror = () => reject(new Error('Failed to read file.'));
-      reader.readAsDataURL(file);
-    });
+    const readFileAsDataUrl = (file: File) =>
+      new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(new Error('Failed to read file.'));
+        reader.readAsDataURL(file);
+      });
 
-  const addBulkFiles = async (files: FileList | File[]) => {
-    const fileArray = Array.from(files);
-    if (fileArray.length === 0) return;
-    try {
-      const items = await Promise.all(
-        fileArray.map(async (file) => {
-          const previewUrl = await readFileAsDataUrl(file);
-          const baseName = file.name.replace(/\.[^/.]+$/, '');
-          return {
-            id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${file.name}`,
-            name: file.name,
-            previewUrl,
-            title: baseName,
-            location: '',
-            date: '',
-            category: '',
+    const readBlobAsDataUrl = (blob: Blob) =>
+      new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(new Error('Failed to read file.'));
+        reader.readAsDataURL(blob);
+      });
+
+    const createCompressedDataUrl = (dataUrl: string, maxSize = 2000, quality = 0.8) =>
+      new Promise<string>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const { width, height } = img;
+          const scale = Math.min(1, maxSize / Math.max(width, height));
+          const targetWidth = Math.max(1, Math.round(width * scale));
+          const targetHeight = Math.max(1, Math.round(height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+          }
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      });
+
+    const createThumbnailDataUrl = (dataUrl: string, maxSize = 480) =>
+      createCompressedDataUrl(dataUrl, maxSize, 0.7);
+
+    const addBulkFiles = async (files: FileList | File[]) => {
+      const fileArray = Array.from(files);
+      if (fileArray.length === 0) return;
+      try {
+        const items = await Promise.all(
+          fileArray.map(async (file) => {
+            const rawUrl = await readFileAsDataUrl(file);
+            const fullUrl = await createCompressedDataUrl(rawUrl, 2000, 0.8);
+            const thumbnailUrl = await createThumbnailDataUrl(fullUrl, 480);
+            const baseName = file.name.replace(/\.[^/.]+$/, '');
+            return {
+              id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${file.name}`,
+              name: file.name,
+              previewUrl: thumbnailUrl,
+              imageUrl: fullUrl,
+              thumbnailUrl,
+              title: baseName,
+              location: '',
+              date: '',
+              category: '',
             album: ''
           };
         })
@@ -2484,7 +2905,7 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     return { lat: String(first.lat), lon: String(first.lon) };
   };
 
-  const handleBulkImport = async () => {
+    const handleBulkImport = async () => {
     if (bulkItems.length === 0) {
       setBulkError('Add at least one photo first.');
       return;
@@ -2505,14 +2926,15 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
           await new Promise((resolve) => setTimeout(resolve, 1100));
         }
         const dateValue = item.date?.trim();
-        const payload: Record<string, unknown> = {
-          title: item.title || item.name,
-          image_url: item.previewUrl,
-          category: item.category || null,
-          album: item.album || null,
-          location: item.location || null,
-          date: dateValue || null,
-          latitude: Number(lat),
+          const payload: Record<string, unknown> = {
+            title: item.title || item.name,
+            image_url: item.imageUrl,
+            thumbnail_url: item.thumbnailUrl || item.previewUrl,
+            category: item.category || null,
+            album: item.album || null,
+            location: item.location || null,
+            date: dateValue || null,
+            latitude: Number(lat),
           longitude: Number(lon)
         };
 
@@ -2528,15 +2950,16 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
         if (newId) {
           setPhotos((prev) => [
             ...prev,
-            {
-              id: newId,
-              title: String(payload.title ?? ''),
-              imageUrl: String(payload.image_url ?? ''),
-              category: String(payload.category ?? ''),
-              album: String(payload.album ?? ''),
-              location: String(payload.location ?? ''),
-              date: String(payload.date ?? ''),
-              latitude: String(payload.latitude ?? ''),
+              {
+                id: newId,
+                title: String(payload.title ?? ''),
+                imageUrl: String(payload.image_url ?? ''),
+                thumbnailUrl: String(payload.thumbnail_url ?? ''),
+                category: String(payload.category ?? ''),
+                album: String(payload.album ?? ''),
+                location: String(payload.location ?? ''),
+                date: String(payload.date ?? ''),
+                latitude: String(payload.latitude ?? ''),
               longitude: String(payload.longitude ?? '')
             }
           ]);
@@ -2552,8 +2975,21 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     }
   };
 
-  const addPhoto = () => {
-    setPhotos([...photos, { title: '', imageUrl: '', category: '', album: '', location: '', date: '', latitude: '', longitude: '' }]);
+    const addPhoto = () => {
+    setPhotos([
+      ...photos,
+      {
+        title: '',
+        imageUrl: '',
+        thumbnailUrl: '',
+        category: '',
+        album: '',
+        location: '',
+        date: '',
+        latitude: '',
+        longitude: ''
+      }
+    ]);
     setEditingIndex(photos.length);
   };
 
@@ -2614,73 +3050,250 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     }
   };
 
-  const movePhoto = (from: number, to: number) => {
-    setPhotos(moveItem(photos, from, to));
-    setEditingIndex(to);
-  };
+    const movePhoto = (from: number, to: number) => {
+      setPhotos(moveItem(photos, from, to));
+      setEditingIndex(to);
+    };
 
-  const loadMorePhotos = async () => {
-    if (photosLoadingMore || !hasMorePhotos) return;
-    setPhotosLoadingMore(true);
-    setError('');
-    try {
-      const lastOrderIndex = photos[photos.length - 1]?.orderIndex;
-      const baseQuery = supabase
-        .from('photos')
-        .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
-        .order('order_index', { ascending: true, nullsFirst: false })
-        .order('id', { ascending: true });
-      const { data, error } =
-        typeof lastOrderIndex === 'number'
-          ? await baseQuery.gt('order_index', lastOrderIndex).limit(photoPageSize)
-          : await baseQuery.range(photos.length, photos.length + photoPageSize - 1);
+    const backfillThumbnails = async () => {
+      if (backfillLoading) return;
+      setBackfillLoading(true);
+      setBackfillError('');
+      setBackfillProgress({ processed: 0, total: 0 });
+      try {
+        const { data, error } = await withTimeout(
+          supabase
+            .from('photos')
+            .select('id,image_url,thumbnail_url')
+            .is('thumbnail_url', null),
+          20000
+        );
+        if (error) throw error;
+        const items = (data ?? []).filter((row: any) => row.image_url);
+        setBackfillProgress({ processed: 0, total: items.length });
+        if (items.length === 0) {
+          setBackfillLoading(false);
+          return;
+        }
+
+        const chunkSize = 10;
+        for (let i = 0; i < items.length; i += chunkSize) {
+          const chunk = items.slice(i, i + chunkSize);
+          const updates: Array<{ id: string; thumbnail_url: string }> = [];
+          for (const row of chunk) {
+            const sourceUrl: string = row.image_url;
+            let dataUrl = sourceUrl;
+            if (!/^data:/i.test(sourceUrl)) {
+              const response = await fetch(sourceUrl);
+              if (!response.ok) {
+                throw new Error(`Failed to fetch image for ${row.id}`);
+              }
+              const blob = await response.blob();
+              dataUrl = await readBlobAsDataUrl(blob);
+            }
+            const thumbnailUrl = await createThumbnailDataUrl(dataUrl, 480);
+            updates.push({ id: row.id, thumbnail_url: thumbnailUrl });
+          }
+
+          if (updates.length > 0) {
+            const { error: updateError } = await supabase.from('photos').upsert(updates).select('id');
+            if (updateError) throw updateError;
+            setPhotos((prev) =>
+              prev.map((photo) => {
+                const match = updates.find((u) => u.id === photo.id);
+                return match ? { ...photo, thumbnailUrl: match.thumbnail_url } : photo;
+              })
+            );
+          }
+
+          setBackfillProgress((prev) =>
+            prev
+              ? { processed: Math.min(prev.processed + chunk.length, prev.total), total: prev.total }
+              : { processed: chunk.length, total: items.length }
+          );
+        }
+      } catch (err: any) {
+        setBackfillError(err?.message ?? String(err));
+      } finally {
+        setBackfillLoading(false);
+      }
+    };
+
+    const loadMorePhotos = async () => {
+      if (photosLoadingMore || !hasMorePhotos) return;
+      setPhotosLoadingMore(true);
+      setError('');
+      try {
+        const lastOrderIndex = photos[photos.length - 1]?.orderIndex;
+        const baseQuery = supabase
+          .from('photos')
+          .select('id,title,thumbnail_url,category,album,location,date,latitude,longitude,map_x,map_y,order_index')
+          .order('order_index', { ascending: true, nullsFirst: false })
+          .order('id', { ascending: true });
+          const { data, error } = await withTimeout(
+            typeof lastOrderIndex === 'number'
+              ? baseQuery.gt('order_index', lastOrderIndex).limit(photoPageSize)
+              : baseQuery.range(photos.length, photos.length + photoPageSize - 1),
+          20000
+        );
       if (error) throw error;
-      const mapped =
-        (data ?? []).map((row: any) => {
-          const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
-          return {
-            id: row.id,
-            title: row.title ?? '',
-            imageUrl: row.image_url ?? row.imageUrl ?? '',
-            category: row.category ?? '',
-            album: row.album ?? '',
-            location: row.location ?? '',
-            date: row.date ?? '',
-            latitude: row.latitude !== null && row.latitude !== undefined ? String(row.latitude) : '',
-            longitude: row.longitude !== null && row.longitude !== undefined ? String(row.longitude) : '',
-            orderIndex
-          };
+        const mapped =
+          (data ?? []).map((row: any) => {
+            const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+            return {
+              id: row.id,
+              title: row.title ?? '',
+              imageUrl: undefined,
+              thumbnailUrl: row.thumbnail_url ?? '',
+                category: row.category ?? '',
+                album: row.album ?? '',
+                location: row.location ?? '',
+                date: row.date ?? '',
+              latitude: row.latitude !== null && row.latitude !== undefined ? String(row.latitude) : '',
+              longitude: row.longitude !== null && row.longitude !== undefined ? String(row.longitude) : '',
+              mapX: row.map_x !== null && row.map_x !== undefined ? Number(row.map_x) : null,
+              mapY: row.map_y !== null && row.map_y !== undefined ? Number(row.map_y) : null,
+              orderIndex
+            };
         });
       setPhotos((prev) => {
         const seen = new Set(prev.map((item) => item.id));
         const next = mapped.filter((item) => !item.id || !seen.has(item.id));
         return [...prev, ...next];
       });
-      setHasMorePhotos(mapped.length === photoPageSize);
-    } catch (err: any) {
-      setError(err?.message ?? String(err));
-    } finally {
-      setPhotosLoadingMore(false);
-    }
-  };
+        setHasMorePhotos(mapped.length === photoPageSize);
+      } catch (err: any) {
+        setError(err?.message ?? String(err));
+      } finally {
+        setPhotosLoadingMore(false);
+      }
+    };
+
+    useEffect(() => {
+      const ids = photos
+        .filter((photo) => photo.id && !photo.imageUrl && !fullFetchInFlight.current.has(photo.id))
+        .map((photo) => photo.id as string);
+      if (ids.length === 0) return;
+
+      let cancelled = false;
+      const chunkSize = 20;
+      const fetchFullUrls = async () => {
+        setFullFetchError('');
+        for (let i = 0; i < ids.length; i += chunkSize) {
+          const chunk = ids.slice(i, i + chunkSize);
+          chunk.forEach((id) => fullFetchInFlight.current.add(id));
+          try {
+            const { data, error } = await withTimeout(
+              supabase.from('photos').select('id,image_url').in('id', chunk),
+              30000
+            );
+            if (cancelled) return;
+            if (error) {
+              setFullFetchError(error.message);
+              return;
+            }
+            setPhotos((prev) =>
+              prev.map((photo) => {
+                const match = (data ?? []).find((row: any) => row.id === photo.id);
+                if (!match) return photo;
+                return {
+                  ...photo,
+                  imageUrl: match.image_url ?? photo.imageUrl
+                };
+              })
+            );
+          } catch (err: any) {
+            if (cancelled) return;
+            setFullFetchError(err?.message ?? String(err));
+            return;
+          }
+        }
+      };
+
+      fetchFullUrls();
+      return () => {
+        cancelled = true;
+      };
+    }, [photos]);
+
+    useEffect(() => {
+      if (editingIndex === null) return;
+      const current = photos[editingIndex];
+      if (!current?.id || current.imageUrl !== undefined) return;
+      let isMounted = true;
+      const load = async () => {
+        try {
+          const { data, error } = await withTimeout(
+            supabase
+              .from('photos')
+              .select('image_url,thumbnail_url')
+              .eq('id', current.id)
+              .maybeSingle(),
+            20000
+            );
+          if (!isMounted) return;
+          if (error) {
+            setError(error.message);
+            return;
+          }
+          if (!data) return;
+          setPhotos((prev) => {
+            const next = [...prev];
+            const target = next[editingIndex];
+            if (!target) return prev;
+            next[editingIndex] = {
+              ...target,
+              imageUrl: data.image_url ?? '',
+              thumbnailUrl: data.thumbnail_url ?? target.thumbnailUrl ?? ''
+            };
+            return next;
+          });
+        } catch (err: any) {
+          if (!isMounted) return;
+          setError(err?.message ?? String(err));
+        }
+      };
+      load();
+      return () => {
+        isMounted = false;
+      };
+    }, [editingIndex, photos]);
 
   return (
     <div className="bg-white border-2 border-gray-400 p-3">
       <div className="bg-gray-300 border border-gray-400 px-2 py-1 mb-3 -m-3 mb-3 flex items-center justify-between">
         <span className="font-mono text-xs">PHOTOGRAPHY EDITOR</span>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => handleSave(photos)}
-            className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
-            disabled={saving}
-          >
-            SAVE ORDER
-          </button>
-          <button
-            onClick={() => {
-              setBulkError('');
-              setShowBulkUpload(true);
-            }}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => handleSave(photos)}
+              className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
+              disabled={saving}
+            >
+              SAVE ORDER
+            </button>
+            <button
+              onClick={backfillThumbnails}
+              className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
+              disabled={backfillLoading}
+            >
+              {backfillLoading ? 'BACKFILLING...' : 'BACKFILL THUMBS'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPinError('');
+                setPinSelection(locationPins[0]?.location ?? null);
+                setShowPinLocations(true);
+              }}
+              className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
+            >
+              PIN LOCATIONS
+            </button>
+            <button
+              onClick={() => {
+                setBulkError('');
+                setShowBulkUpload(true);
+              }}
             className="bg-white border border-gray-600 px-2 py-1 text-xs font-mono hover:bg-gray-100"
           >
             BULK UPLOAD
@@ -2723,6 +3336,21 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
           ERROR: {error}
         </div>
       )}
+      {fullFetchError ? (
+        <div className="mb-3 bg-yellow-100 border border-yellow-400 px-2 py-1 text-xs font-mono">
+          WARNING: {fullFetchError}
+        </div>
+      ) : null}
+      {backfillError ? (
+        <div className="mb-3 bg-red-100 border border-red-400 px-2 py-1 text-xs font-mono">
+          BACKFILL ERROR: {backfillError}
+        </div>
+      ) : null}
+      {backfillProgress ? (
+        <div className="mb-3 bg-gray-100 border border-gray-400 px-2 py-1 text-xs font-mono">
+          BACKFILL: {backfillProgress.processed}/{backfillProgress.total}
+        </div>
+      ) : null}
 
       {editingIndex !== null && (
         <div className="border border-gray-400 p-2 mb-3">
@@ -2765,7 +3393,24 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
             <ImageUploader
               value={photos[editingIndex]?.imageUrl || ''}
               onChange={(url) => updatePhoto(editingIndex, 'imageUrl', url)}
+              onUploadComplete={({ thumbnailUrl }) =>
+                updatePhoto(editingIndex, 'thumbnailUrl', thumbnailUrl)
+              }
               label="Photo Image"
+              maxSize={2000}
+              quality={0.8}
+              allowUrlUpload={false}
+              edgeTable="photos"
+            />
+            <ImageUploader
+              value={photos[editingIndex]?.thumbnailUrl || ''}
+              onChange={(url) => updatePhoto(editingIndex, 'thumbnailUrl', url)}
+              label="Thumbnail Image"
+              maxSize={800}
+              quality={0.7}
+              storageBucket="photos-thumb"
+              pathPrefix="thumbs"
+              allowUrlUpload={false}
             />
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -2873,13 +3518,13 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
               onClick={() => setEditingIndex(index)}
               className="border border-gray-400 p-1 cursor-pointer hover:bg-gray-50 transition-colors"
             >
-              {photo.imageUrl ? (
-                <img
-                  src={photo.imageUrl}
-                  alt={photo.title}
-                  className="w-full aspect-square object-cover border border-gray-300 mb-1"
-                />
-              ) : (
+                {photo.imageUrl || photo.thumbnailUrl ? (
+                  <img
+                    src={photo.imageUrl || photo.thumbnailUrl}
+                    alt={photo.title}
+                    className="w-full aspect-square object-cover border border-gray-300 mb-1"
+                  />
+                ) : (
                 <div className="w-full aspect-square bg-gray-200 border border-gray-300 mb-1 flex items-center justify-center">
                   <span className="text-xs font-mono text-gray-400">NO IMAGE</span>
                 </div>
@@ -2892,18 +3537,111 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
           ))
         )}
       </div>
-      {hasMorePhotos ? (
-        <div className="flex justify-center mt-4">
-          <button
-            type="button"
-            onClick={loadMorePhotos}
-            className="bg-gray-200 border border-gray-400 px-3 py-1 text-xs font-mono hover:bg-gray-300"
-            disabled={photosLoadingMore}
-          >
-            {photosLoadingMore ? 'LOADING...' : 'LOAD MORE'}
-          </button>
+      {null}
+
+      {showPinLocations && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-6">
+          <div className="bg-white border-2 border-gray-600 w-full max-w-6xl max-h-[90vh] overflow-hidden">
+            <div className="bg-gray-300 border-b border-gray-400 px-3 py-2 flex items-center justify-between">
+              <span className="font-mono text-xs">PIN LOCATIONS ON MAP</span>
+              <button
+                type="button"
+                onClick={() => setShowPinLocations(false)}
+                className="text-xs font-mono bg-gray-200 border border-gray-400 px-2 py-1 hover:bg-gray-300"
+              >
+                CLOSE
+              </button>
+            </div>
+            <div className="p-4 grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-4">
+              <div className="border border-gray-300 p-2 max-h-[70vh] overflow-y-auto">
+                <div className="text-xs font-mono mb-2 text-gray-600">LOCATIONS</div>
+                {locationPins.length === 0 ? (
+                  <div className="text-xs font-mono text-gray-500">No locations yet.</div>
+                ) : (
+                  <div className="space-y-1">
+                    {locationPins.map((pin) => {
+                      const isSelected = pinSelection === pin.location;
+                      return (
+                        <button
+                          key={pin.location}
+                          type="button"
+                          onClick={() => {
+                            setPinSelection(pin.location);
+                            setPinError('');
+                          }}
+                          className={`w-full text-left px-2 py-1 border text-xs font-mono ${
+                            isSelected ? 'border-black bg-gray-200' : 'border-gray-300 hover:bg-gray-100'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="truncate">{pin.location}</span>
+                            <span className="text-[10px] text-gray-500">{pin.count}</span>
+                          </div>
+                          <div className="text-[10px] text-gray-500">
+                            {Number.isFinite(pin.mapX) && Number.isFinite(pin.mapY)
+                              ? `Pinned (${pin.mapX?.toFixed(1)}, ${pin.mapY?.toFixed(1)})`
+                              : 'Not pinned'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {pinError ? (
+                  <div className="mt-2 bg-red-100 border border-red-400 px-2 py-1 text-xs font-mono">
+                    ERROR: {pinError}
+                  </div>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={saveLocationPins}
+                  disabled={pinSaving}
+                  className="mt-3 w-full bg-gray-300 border border-gray-600 py-2 text-xs font-mono hover:bg-gray-400 disabled:opacity-60"
+                >
+                  {pinSaving ? 'SAVING...' : 'SAVE PINS'}
+                </button>
+              </div>
+              <div className="border border-gray-300 p-2">
+                <div className="text-xs font-mono text-gray-600 mb-2">
+                  Select a location, then click the map to place the pin.
+                </div>
+                <div
+                  ref={pinMapRef}
+                  className="relative w-full aspect-[2/1] bg-black border border-gray-400 overflow-hidden"
+                  onClick={handlePinMapClick}
+                >
+                  <img
+                    src={pacificMap}
+                    alt="Pacific centered world map"
+                    className="absolute inset-0 w-full h-full object-contain opacity-80 pointer-events-none"
+                  />
+                  {locationPins
+                    .filter((pin) => Number.isFinite(pin.mapX) && Number.isFinite(pin.mapY))
+                    .map((pin) => (
+                      <div
+                        key={pin.location}
+                        className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border ${
+                          pinSelection === pin.location ? 'border-sky-300 bg-sky-400' : 'border-sky-200 bg-sky-300'
+                        }`}
+                        style={{
+                          left: `${pin.mapX}%`,
+                          top: `${pin.mapY}%`,
+                          width: pinSelection === pin.location ? '10px' : '8px',
+                          height: pinSelection === pin.location ? '10px' : '8px'
+                        }}
+                      />
+                    ))}
+                  {pinSelection ? (
+                    <div className="absolute left-2 bottom-2 bg-black/70 text-white text-[10px] font-mono px-2 py-1 rounded">
+                      PINNING: {pinSelection}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-      ) : null}
+      )}
 
       {showBulkUpload && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-6">

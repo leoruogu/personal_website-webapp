@@ -10,6 +10,7 @@ interface FineArt {
   medium: string;
   dimensions: string;
   imageUrl: string;
+  fullImageUrl?: string;
 }
 
 export function FineArtDetail() {
@@ -19,10 +20,10 @@ export function FineArtDetail() {
   const [artwork, setArtwork] = useState<FineArt | null>(
     (location.state?.artwork as FineArt) ?? null
   );
-  const [loading, setLoading] = useState(!artwork);
+  const [loading, setLoading] = useState(!artwork || !artwork.fullImageUrl);
 
   useEffect(() => {
-    if (artwork || !id) return;
+    if (!id || (artwork && artwork.fullImageUrl)) return;
     let isMounted = true;
 
     const load = async () => {
@@ -42,7 +43,8 @@ export function FineArtDetail() {
         year: data.year ?? '',
         medium: data.medium ?? '',
         dimensions: data.dimensions ?? '',
-        imageUrl: data.image_url ?? ''
+        imageUrl: artwork?.imageUrl ?? '',
+        fullImageUrl: data.image_url ?? ''
       });
       setLoading(false);
     };
@@ -83,7 +85,7 @@ export function FineArtDetail() {
       {/* Main Image */}
       <div className="w-full h-full flex items-center justify-center p-6 md:p-12">
         <img
-          src={artwork.imageUrl}
+          src={artwork.fullImageUrl ?? artwork.imageUrl}
           alt={artwork.title}
           className="max-w-full max-h-full object-contain select-none"
           draggable={false}
@@ -111,11 +113,16 @@ export function FineArtDetail() {
         <div className="p-6 md:p-8 max-w-4xl mx-auto">
           <h2 className="text-white text-2xl font-semibold mb-2">{artwork.title}</h2>
           <div className="flex flex-wrap items-center gap-3 text-stone-300">
-            <span className="text-sm">{artwork.year}</span>
-            <span className="text-stone-500">?</span>
-            <span className="text-sm">{artwork.medium}</span>
-            <span className="text-stone-500">?</span>
-            <span className="text-sm">{artwork.dimensions}</span>
+            {[artwork.year, artwork.medium, artwork.dimensions]
+              .filter((value) =>
+                typeof value === 'string' ? value.trim().length > 0 : value !== null && value !== undefined
+              )
+              .map((value, index, items) => (
+                <span key={`${String(value)}-${index}`} className="text-sm">
+                  {String(value)}
+                  {index < items.length - 1 ? ' •' : ''}
+                </span>
+              ))}
           </div>
         </div>
       </div>

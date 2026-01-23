@@ -36,13 +36,17 @@ export function ProductItem({
     if (/^[\w.-]+\.[a-z]{2,}([/].*)?$/i.test(websiteUrl)) return `https://${websiteUrl}`;
     return "";
   })();
+  const descriptionText = description
+    ? description.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
+    : '';
+  const hasDescription = descriptionText.length > 0;
 
   const content = (
-    <div className={`${!isLast ? 'pb-6 mb-6' : ''}`}>
+    <div className={`${!isLast ? 'pb-2 mb-2' : ''}`}>
       <div className="flex items-start justify-between gap-4">
         <div className="flex-1 min-w-0">
           {/* Company & Role */}
-          <div className="mb-2">
+          <div className="mb-1">
             <h3 className="text-sm text-stone-900 tracking-tight">
               <span className="font-semibold">{company}</span>
               <span className="text-stone-400 mx-1.5">/</span>
@@ -54,17 +58,19 @@ export function ProductItem({
           </div>
 
           {/* Meta info */}
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-500 mb-2">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-500 mb-1">
             {hasTime ? <span>{timeText}</span> : null}
             {hasTime && hasLocation ? <span className="text-stone-300">|</span> : null}
             {hasLocation ? <span>{location}</span> : null}
           </div>
 
           {/* Description */}
-          <p
-            className="text-xs text-stone-600 leading-relaxed max-w-xl"
-            dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
-          />
+          {hasDescription ? (
+            <p
+              className="text-xs text-stone-600 leading-relaxed max-w-xl"
+              dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
+            />
+          ) : null}
         </div>
 
         {/* Logo */}

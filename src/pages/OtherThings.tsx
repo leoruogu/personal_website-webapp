@@ -66,14 +66,19 @@ export function OtherThings() {
   return (
     <div className="min-h-screen">
       {/* Header */}
-      <section className="max-w-2xl mx-auto px-8 lg:px-16 pt-8 pb-6 border-b border-stone-200">
-        <h1 className="text-xl font-semibold text-stone-900 mb-4 tracking-tight">
-          Other Things
-        </h1>
-        <p
-          className="text-sm text-stone-600 leading-relaxed max-w-2xl"
-          dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
-        />
+      <section className="max-w-6xl mx-auto px-8 lg:px-16 pt-8 pb-6 border-b border-stone-200">
+        <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-12">
+          <div className="hidden lg:block" />
+          <div className="max-w-2xl mx-auto lg:mx-0">
+            <h1 className="text-xl font-semibold text-stone-900 mb-4 tracking-tight">
+              Other Things
+            </h1>
+            <p
+              className="text-sm text-stone-600 leading-relaxed"
+              dangerouslySetInnerHTML={{ __html: formatHtmlForDisplay(description) }}
+            />
+          </div>
+        </div>
       </section>
 
       <div className="max-w-6xl mx-auto px-8 lg:px-16 pt-8 pb-16">
@@ -86,7 +91,7 @@ export function OtherThings() {
                   <a
                     key={n.slug}
                     href={`#${n.slug}`}
-                    className="block text-xs text-stone-400 hover:text-stone-900 transition-colors leading-snug"
+                    className="block text-[10px] font-light text-stone-300/50 hover:text-stone-900 transition-colors leading-snug"
                   >
                     {n.label}
                   </a>

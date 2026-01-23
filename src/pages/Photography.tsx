@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Masonry from 'react-responsive-masonry';
 import { X } from 'lucide-react';
@@ -9,12 +9,16 @@ import { formatHtmlForDisplay } from '../lib/html';
 interface Photo {
   id: string;
   title: string;
-  imageUrl: string;
+  imageUrl?: string;
+  thumbnailUrl?: string;
+  fullImageUrl?: string;
   category: string;
   album: string;
   location?: string;
   date?: string;
   coordinates?: { lat: number; lng: number };
+  mapX?: number | null;
+  mapY?: number | null;
   orderIndex?: number | null;
 }
 
@@ -22,7 +26,7 @@ export function Photography() {
   const navigate = useNavigate();
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedAlbum, setSelectedAlbum] = useState<string>('All');
-  const [viewMode, setViewMode] = useState<'map' | 'masonry'>('masonry');
+  const [viewMode, setViewMode] = useState<'map' | 'masonry'>('map');
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -30,7 +34,7 @@ export function Photography() {
   const [description, setDescription] = useState('');
   const [descLoading, setDescLoading] = useState(true);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
-  const pageSize = 10;
+  const pageSize = 2000;
   const withTimeout = <T,>(promise: PromiseLike<T>, ms: number) =>
     new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
@@ -47,6 +51,14 @@ export function Photography() {
 
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [error, setError] = useState('');
+  const [fullFetchError, setFullFetchError] = useState('');
+  const fullFetchInFlight = useRef(new Set<string>());
+  const [hoveredLocation, setHoveredLocation] = useState<string | null>(null);
+  const mapRef = useRef<HTMLDivElement | null>(null);
+  const shuffleSeed = useRef(Math.random().toString(36).slice(2, 10));
+  const [masonryShuffleSeed, setMasonryShuffleSeed] = useState(
+    () => Math.random().toString(36).slice(2, 10)
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -56,10 +68,10 @@ export function Photography() {
         const { data, error } = await withTimeout(
           supabase
             .from('photos')
-            .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
+            .select('id,title,thumbnail_url,category,album,location,date,latitude,longitude,map_x,map_y,order_index')
             .order('order_index', { ascending: true, nullsFirst: false })
-            .limit(pageSize),
-          10000
+            .order('id', { ascending: true }),
+          20000
         );
 
         if (!isMounted) return;
@@ -74,20 +86,24 @@ export function Photography() {
             const lng = row.longitude ?? row.lng ?? null;
             const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
             const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+            const thumbnailUrl = row.thumbnail_url ?? '';
             return {
               id: row.id,
               title: row.title ?? '',
-              imageUrl: row.image_url ?? row.imageUrl ?? '',
+              imageUrl: undefined,
+              thumbnailUrl,
               category: row.category ?? '',
               album: row.album ?? '',
               location: row.location ?? '',
               date: row.date ?? '',
               coordinates: hasCoords ? { lat: Number(lat), lng: Number(lng) } : undefined,
+              mapX: row.map_x !== null && row.map_x !== undefined ? Number(row.map_x) : null,
+              mapY: row.map_y !== null && row.map_y !== undefined ? Number(row.map_y) : null,
               orderIndex
             };
           });
         setPhotos(mapped);
-        setHasMore(mapped.length === pageSize);
+        setHasMore(false);
       } catch (err: any) {
         if (!isMounted) return;
         setError(err?.message ?? String(err));
@@ -112,7 +128,7 @@ export function Photography() {
             .select('description')
             .eq('page', 'photography')
             .maybeSingle(),
-          10000
+          20000
         );
         if (!isMounted) return;
         if (error) {
@@ -143,53 +159,144 @@ export function Photography() {
   });
 
   const handlePhotoClick = (photo: Photo) => {
-    navigate(`/arts/photography/${photo.id}`, { state: { photo } });
+    const detailPhoto = {
+      ...photo,
+      imageUrl: photo.thumbnailUrl ?? photo.imageUrl ?? '',
+      fullImageUrl: photo.imageUrl
+    };
+    navigate(`/arts/photography/${photo.id}`, { state: { photo: detailPhoto } });
   };
 
-  // Convert lat/lng to x/y percentage for positioning on map
+  const MAP_LNG_SHIFT = 180;
+  const MAP_X_OFFSET = 4;
+  const MAP_Y_OFFSET = 6;
+  const MAP_X_SCALE = 92;
+  const MAP_Y_SCALE = 88;
+
+  // Convert lat/lng to x/y percentage for positioning on map (Pacific centered)
   const latLngToXY = (lat: number, lng: number) => {
-    // Mercator projection for 1000x500 viewBox
-    const x = ((lng + 180) / 360) * 100;
-    const latRad = (lat * Math.PI) / 180;
-    const mercN = Math.log(Math.tan(Math.PI / 4 + latRad / 2));
-    const y = ((1 - mercN / Math.PI) / 2) * 100;
+    const xNorm = (((lng + 180 + MAP_LNG_SHIFT) / 360) * 100 + 100) % 100;
+    const yNorm = ((90 - lat) / 180) * 100;
+    const scaleX = MAP_X_SCALE / 100;
+    const offsetX = MAP_X_OFFSET;
+    const scaleY = MAP_Y_SCALE / 100;
+    const offsetY = MAP_Y_OFFSET;
+    const x = xNorm * scaleX + offsetX;
+    const y = yNorm * scaleY + offsetY;
     return { x, y };
   };
 
-  // Group locations into regions
-  const getRegion = (location: string) => {
-    const regionMap: Record<string, string> = {
-      'New York, NY': 'North America',
-      'Los Angeles, CA': 'North America',
-      'California Coast': 'North America',
-      'Tokyo, Japan': 'Asia',
-      'Hong Kong': 'Asia',
-      'Seoul, Korea': 'Asia',
-      'Dubai, UAE': 'Middle East',
-      'Patagonia, Chile': 'South America',
-      'Iceland': 'Europe'
-    };
-    return regionMap[location] || 'Other';
-  };
-
-  // Get unique locations with photo counts
   const locationData = photos
-    .filter(p => p.coordinates && p.location)
+    .filter(p => p.location && (p.coordinates || (Number.isFinite(p.mapX) && Number.isFinite(p.mapY))))
     .reduce((acc, photo) => {
-      const key = photo.location!;
+      const key = photo.location ?? '';
       if (!acc[key]) {
         acc[key] = {
-          location: photo.location!,
-          coordinates: photo.coordinates!,
-          region: getRegion(photo.location!),
-          photos: []
+          location: key,
+          region: key,
+          photos: [],
+          sumLat: 0,
+          sumLng: 0,
+          count: 0,
+          sumMapX: 0,
+          sumMapY: 0,
+          countMap: 0
         };
       }
       acc[key].photos.push(photo);
+      if (photo.coordinates) {
+        acc[key].sumLat += photo.coordinates.lat;
+        acc[key].sumLng += photo.coordinates.lng;
+        acc[key].count += 1;
+      }
+      if (Number.isFinite(photo.mapX) && Number.isFinite(photo.mapY)) {
+        acc[key].sumMapX += Number(photo.mapX);
+        acc[key].sumMapY += Number(photo.mapY);
+        acc[key].countMap += 1;
+      }
       return acc;
-    }, {} as Record<string, { location: string; coordinates: { lat: number; lng: number }; region: string; photos: Photo[] }>);
+    }, {} as Record<string, { location: string; region: string; photos: Photo[]; sumLat: number; sumLng: number; count: number; sumMapX: number; sumMapY: number; countMap: number }>);
 
-  const locations = Object.values(locationData);
+  const locations = Object.values(locationData).map((item) => ({
+    location: item.location,
+    region: item.region,
+    photos: item.photos,
+    coordinates: {
+      lat: item.count ? item.sumLat / item.count : 0,
+      lng: item.count ? item.sumLng / item.count : 0
+    },
+    mapX: item.countMap ? item.sumMapX / item.countMap : null,
+    mapY: item.countMap ? item.sumMapY / item.countMap : null
+  }));
+  const positionedLocations = useMemo(
+    () =>
+      locations.map((loc) => {
+        const hasManual = Number.isFinite(loc.mapX) && Number.isFinite(loc.mapY);
+        let { x, y } = hasManual
+          ? { x: Number(loc.mapX), y: Number(loc.mapY) }
+          : latLngToXY(loc.coordinates.lat, loc.coordinates.lng);
+        x = Math.max(2, Math.min(98, x));
+        y = Math.max(4, Math.min(96, y));
+        return { ...loc, x, y };
+      }),
+    [locations]
+  );
+  const hashToUnit = (value: string) => {
+    let hash = 0;
+    for (let i = 0; i < value.length; i += 1) {
+      hash = (hash << 5) - hash + value.charCodeAt(i);
+      hash |= 0;
+    }
+    return (Math.abs(hash) % 1000) / 1000;
+  };
+
+  const seededShuffle = <T,>(items: T[], seed: string) => {
+    const result = [...items];
+    for (let i = result.length - 1; i > 0; i -= 1) {
+      const rand = hashToUnit(`${seed}-${i}`);
+      const j = Math.floor(rand * (i + 1));
+      [result[i], result[j]] = [result[j], result[i]];
+    }
+    return result;
+  };
+
+  const getPileOffsets = (seed: string, index: number, total: number) => {
+    const baseRand = hashToUnit(`${seed}-${index}-base`);
+    const tiltRand = hashToUnit(`${seed}-${index}-tilt`);
+    const jitterRand = hashToUnit(`${seed}-${index}-jitter`);
+    const spread = 10 + Math.min(total, 10) * 6;
+    const radius = 4 + baseRand * spread;
+    const angle = jitterRand * Math.PI * 2;
+    const baseX = Math.cos(angle) * radius;
+    const baseY = Math.sin(angle) * radius;
+    const hoverRadius = radius + 18 + tiltRand * 8;
+    const hoverX = Math.cos(angle) * hoverRadius;
+    const hoverY = Math.sin(angle) * hoverRadius;
+    const rotate = tiltRand * 18 - 9;
+    return { baseX, baseY, hoverX, hoverY, rotate };
+  };
+
+  const handleMapHover = (event: React.MouseEvent<HTMLDivElement>) => {
+    const rect = mapRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const xPct = ((event.clientX - rect.left) / rect.width) * 100;
+    const yPct = ((event.clientY - rect.top) / rect.height) * 100;
+    const HOVER_RADIUS = 6;
+    let nearest: { location: string; dist: number } | null = null;
+    positionedLocations.forEach((loc) => {
+      const dx = loc.x - xPct;
+      const dy = loc.y - yPct;
+      const dist = Math.hypot(dx, dy);
+      if (!nearest || dist < nearest.dist) {
+        nearest = { location: loc.location, dist };
+      }
+    });
+    if (nearest && nearest.dist <= HOVER_RADIUS) {
+      setHoveredLocation(nearest.location);
+    } else {
+      setHoveredLocation(null);
+    }
+  };
 
   // Group by regions
   const regionData = locations.reduce((acc, loc) => {
@@ -207,9 +314,66 @@ export function Photography() {
       })
     : [];
 
+  const shuffledMasonryPhotos = useMemo(
+    () => seededShuffle(filteredPhotos, `masonry-${masonryShuffleSeed}`),
+    [filteredPhotos, masonryShuffleSeed]
+  );
+
+  useEffect(() => {
+    if (viewMode !== 'masonry') return;
+    setMasonryShuffleSeed(Math.random().toString(36).slice(2, 10));
+  }, [viewMode]);
+
   const markLoaded = (id: string) => {
     setLoadedMap((prev) => ({ ...prev, [id]: true }));
   };
+
+  useEffect(() => {
+    const ids = photos
+      .filter((photo) => photo.id && !photo.imageUrl && !fullFetchInFlight.current.has(photo.id))
+      .map((photo) => photo.id);
+    if (ids.length === 0) return;
+
+    let cancelled = false;
+    const chunkSize = 20;
+    const fetchFullUrls = async () => {
+      setFullFetchError('');
+      for (let i = 0; i < ids.length; i += chunkSize) {
+        const chunk = ids.slice(i, i + chunkSize);
+        chunk.forEach((id) => fullFetchInFlight.current.add(id));
+        try {
+          const { data, error } = await withTimeout(
+            supabase.from('photos').select('id,image_url').in('id', chunk),
+            20000
+          );
+          if (cancelled) return;
+          if (error) {
+            setFullFetchError(error.message);
+            return;
+          }
+          setPhotos((prev) =>
+            prev.map((photo) => {
+              const match = (data ?? []).find((row: any) => row.id === photo.id);
+              if (!match) return photo;
+              return {
+                ...photo,
+                imageUrl: match.image_url ?? photo.imageUrl
+              };
+            })
+          );
+        } catch (err: any) {
+          if (cancelled) return;
+          setFullFetchError(err?.message ?? String(err));
+          return;
+        }
+      }
+    };
+
+    fetchFullUrls();
+    return () => {
+      cancelled = true;
+    };
+  }, [photos, withTimeout]);
 
   const loadMore = async () => {
     if (loadingMore || !hasMore) return;
@@ -219,8 +383,9 @@ export function Photography() {
       const lastOrderIndex = photos[photos.length - 1]?.orderIndex;
       const baseQuery = supabase
         .from('photos')
-        .select('id,title,image_url,category,album,location,date,latitude,longitude,order_index')
-        .order('order_index', { ascending: true, nullsFirst: false });
+        .select('id,title,thumbnail_url,category,album,location,date,latitude,longitude,map_x,map_y,order_index')
+        .order('order_index', { ascending: true, nullsFirst: false })
+        .order('id', { ascending: true });
       const { data, error } =
         typeof lastOrderIndex === 'number'
           ? await baseQuery.gt('order_index', lastOrderIndex).limit(pageSize)
@@ -232,15 +397,19 @@ export function Photography() {
           const lng = row.longitude ?? row.lng ?? null;
           const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
           const orderIndex = Number.isFinite(Number(row.order_index)) ? Number(row.order_index) : null;
+          const thumbnailUrl = row.thumbnail_url ?? '';
           return {
             id: row.id,
             title: row.title ?? '',
-            imageUrl: row.image_url ?? row.imageUrl ?? '',
+            imageUrl: undefined,
+            thumbnailUrl,
             category: row.category ?? '',
             album: row.album ?? '',
             location: row.location ?? '',
             date: row.date ?? '',
             coordinates: hasCoords ? { lat: Number(lat), lng: Number(lng) } : undefined,
+            mapX: row.map_x !== null && row.map_x !== undefined ? Number(row.map_x) : null,
+            mapY: row.map_y !== null && row.map_y !== undefined ? Number(row.map_y) : null,
             orderIndex
           };
         });
@@ -394,35 +563,40 @@ export function Photography() {
       {/* Gallery */}
       <section className="max-w-7xl mx-auto px-6 lg:px-12 py-8">
         {error ? <p className="text-sm text-red-400 mb-4">{error}</p> : null}
+        {fullFetchError ? <p className="text-xs text-stone-500 mb-4">Image preload warning: {fullFetchError}</p> : null}
         {loading ? (
           <div className="text-sm text-stone-400 flex items-center justify-center py-20">
             Loading<span className="loading-dots">...</span>
           </div>
         ) : viewMode === 'masonry' ? (
           <Masonry columnsCountBreakPoints={{350: 2, 768: 3}} gutter="24px">
-            {filteredPhotos.map((photo) => (
+            {shuffledMasonryPhotos.map((photo) => (
               <div
                 key={photo.id}
                 onClick={() => handlePhotoClick(photo)}
                 className="group relative cursor-pointer overflow-hidden rounded-lg"
               >
-                {!loadedMap[photo.id] ? (
+                {!loadedMap[photo.id] && (photo.imageUrl || photo.thumbnailUrl) ? (
                   <div className="absolute inset-0 bg-stone-900 text-stone-400 text-xs flex items-center justify-center">
                     Loading<span className="loading-dots">...</span>
                   </div>
                 ) : null}
-                <img
-                  src={photo.imageUrl}
-                  alt={photo.title}
-                  loading="lazy"
-                  decoding="async"
-                  fetchPriority="low"
-                  className={`w-full h-auto transition-transform duration-500 group-hover:scale-105 select-none ${loadedMap[photo.id] ? 'opacity-100' : 'opacity-0'}`}
-                  onLoad={() => markLoaded(photo.id)}
-                  onError={() => markLoaded(photo.id)}
-                  draggable={false}
-                  onContextMenu={(e) => e.preventDefault()}
-                />
+                {photo.imageUrl || photo.thumbnailUrl ? (
+                  <img
+                    src={photo.imageUrl || photo.thumbnailUrl}
+                    alt={photo.title}
+                    loading="lazy"
+                    decoding="async"
+                    fetchPriority="low"
+                    className={`w-full h-auto transition-transform duration-500 group-hover:scale-105 select-none ${loadedMap[photo.id] ? 'opacity-100' : 'opacity-0'}`}
+                    onLoad={() => markLoaded(photo.id)}
+                    onError={() => markLoaded(photo.id)}
+                    draggable={false}
+                    onContextMenu={(e) => e.preventDefault()}
+                  />
+                ) : (
+                  <div className="w-full aspect-[3/4] bg-stone-900 border border-stone-800" />
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity duration-300">
                   <div className="absolute bottom-0 left-0 right-0 p-5">
                     <h3 className="text-white text-sm font-medium mb-1">{photo.title}</h3>
@@ -440,14 +614,20 @@ export function Photography() {
           /* Map View */
           <div className="relative">
             {/* World Map */}
-            <div className="relative w-full h-[500px] md:h-[700px] bg-stone-950 rounded-lg overflow-hidden">
+            <div
+              ref={mapRef}
+              className="relative w-full h-[500px] md:h-[700px] bg-stone-950 rounded-lg overflow-hidden"
+              onMouseMove={handleMapHover}
+              onMouseLeave={() => setHoveredLocation(null)}
+            >
               {/* Enhanced Pixel-style World Map SVG */}
               <WorldMapPixel />
 
               {/* Photo Previews at Locations */}
-              {locations.map((loc) => {
-                const { x, y } = latLngToXY(loc.coordinates.lat, loc.coordinates.lng);
-                const displayPhotos = loc.photos.slice(0, 3); // Show up to 3 photos per location
+              {positionedLocations.map((loc) => {
+                const { x, y } = loc;
+                const displayPhotos = seededShuffle(loc.photos, loc.location).slice(0, 10);
+                const baseVisible = 4;
                 
                 return (
                   <div
@@ -456,65 +636,77 @@ export function Photography() {
                     style={{ 
                       left: `${x}%`, 
                       top: `${y}%`,
-                      transform: 'translate(-50%, -50%)'
+                      transform: 'translate(-50%, -50%)',
+                      zIndex: hoveredLocation === loc.location ? 200 : 1
                     }}
                   >
                     <button
                       onClick={() => setSelectedRegion(loc.region)}
-                      className="group relative"
+                      onMouseEnter={() => setHoveredLocation(loc.location)}
+                      onMouseLeave={() => setHoveredLocation(null)}
+                      className={`group relative transition-opacity ${hoveredLocation && hoveredLocation !== loc.location ? 'opacity-35' : 'opacity-100'}`}
                       aria-label={`View photos from ${loc.region}`}
                     >
                       {/* Photo cluster */}
                       <div className="relative">
-                        {displayPhotos.map((photo, photoIndex) => (
+                        <div className="absolute left-1/2 top-1/2 w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/70 shadow-[0_0_12px_rgba(255,255,255,0.35)]" />
+                        {displayPhotos.map((photo, photoIndex) => {
+                          const offset = getPileOffsets(loc.location, photoIndex, displayPhotos.length);
+                          const isExtra = photoIndex >= baseVisible;
+                          const clusterStyle = {
+                            '--cluster-x': `${offset.baseX}px`,
+                            '--cluster-y': `${offset.baseY}px`,
+                            '--cluster-x-hover': `${offset.hoverX}px`,
+                            '--cluster-y-hover': `${offset.hoverY}px`,
+                            '--cluster-rot': `${offset.rotate}deg`
+                          } as CSSProperties;
+                          return (
                           <div
                             key={photo.id}
-                            className="absolute transition-all duration-300 group-hover:scale-110"
+                            className={`absolute transition-all duration-300 [transform:translate(-50%,-50%)_translate(var(--cluster-x),var(--cluster-y))_rotate(var(--cluster-rot))] group-hover:[transform:translate(-50%,-50%)_translate(var(--cluster-x-hover),var(--cluster-y-hover))_rotate(var(--cluster-rot))] ${isExtra ? 'opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100' : ''}`}
                             style={{
-                              left: `${photoIndex * 8}px`,
-                              top: `${photoIndex * 8}px`,
+                              left: '50%',
+                              top: '50%',
                               zIndex: photoIndex,
-                              transform: `rotate(${(photoIndex - 1) * 5}deg)`
+                              ...clusterStyle
                             }}
                           >
-                            <div className="w-16 h-16 md:w-20 md:h-20 rounded-lg overflow-hidden border-2 border-white shadow-2xl relative">
-                              {!loadedMap[photo.id] ? (
+                            <div className="w-14 h-14 md:w-16 md:h-16 rounded-lg overflow-hidden border-2 border-white shadow-2xl relative">
+                              {!loadedMap[photo.id] && (photo.imageUrl || photo.thumbnailUrl) ? (
                                 <div className="absolute inset-0 bg-stone-900 text-stone-400 text-[10px] flex items-center justify-center">
                                   Loading<span className="loading-dots">...</span>
                                 </div>
                               ) : null}
-                              <img
-                                src={photo.imageUrl}
-                                alt={photo.title}
-                                loading="lazy"
-                                decoding="async"
-                                fetchPriority="low"
-                                className={`w-full h-full object-cover select-none ${loadedMap[photo.id] ? 'opacity-100' : 'opacity-0'}`}
-                                onLoad={() => markLoaded(photo.id)}
-                                onError={() => markLoaded(photo.id)}
-                                draggable={false}
-                                onContextMenu={(e) => e.preventDefault()}
-                              />
+                              {photo.imageUrl || photo.thumbnailUrl ? (
+                                <img
+                                  src={photo.imageUrl || photo.thumbnailUrl}
+                                  alt={photo.title}
+                                  loading="lazy"
+                                  decoding="async"
+                                  fetchPriority="low"
+                                  className={`w-full h-full object-cover select-none ${loadedMap[photo.id] ? 'opacity-100' : 'opacity-0'}`}
+                                  onLoad={() => markLoaded(photo.id)}
+                                  onError={() => markLoaded(photo.id)}
+                                  draggable={false}
+                                  onContextMenu={(e) => e.preventDefault()}
+                                />
+                              ) : (
+                                <div className="w-full h-full bg-stone-900" />
+                              )}
                             </div>
                           </div>
-                        ))}
-                        {/* Photo count badge */}
-                        {loc.photos.length > 1 && (
-                          <div className="absolute -top-2 -right-2 bg-white text-black text-xs font-semibold w-6 h-6 rounded-full flex items-center justify-center shadow-lg z-10">
-                            {loc.photos.length}
-                          </div>
-                        )}
+                        )})}
                       </div>
 
                       {/* Location label on hover */}
-                      <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 bg-black/90 text-white text-xs px-3 py-1.5 rounded-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg">
+                      <div className={`absolute -top-10 left-1/2 -translate-x-1/2 bg-black/90 text-white text-xs px-3 py-1.5 rounded-lg whitespace-nowrap transition-opacity pointer-events-none shadow-lg z-[240] ${hoveredLocation === loc.location ? 'opacity-100' : 'opacity-0'}`}>
                         <div className="font-medium">{loc.location}</div>
                         <div className="text-stone-400 text-[10px]">{loc.region}</div>
                       </div>
                     </button>
                   </div>
                 );
-              })}
+                })}
             </div>
 
             {/* Region Photos Modal */}
@@ -550,23 +742,27 @@ export function Photography() {
                           }}
                           className="group relative cursor-pointer overflow-hidden rounded-lg aspect-square"
                         >
-                          {!loadedMap[photo.id] ? (
+                          {!loadedMap[photo.id] && (photo.imageUrl || photo.thumbnailUrl) ? (
                             <div className="absolute inset-0 bg-stone-900 text-stone-400 text-[10px] flex items-center justify-center">
                               Loading<span className="loading-dots">...</span>
                             </div>
                           ) : null}
-                          <img
-                            src={photo.imageUrl}
-                            alt={photo.title}
-                            loading="lazy"
-                            decoding="async"
-                            fetchPriority="low"
-                            className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 select-none ${loadedMap[photo.id] ? 'opacity-100' : 'opacity-0'}`}
-                            onLoad={() => markLoaded(photo.id)}
-                            onError={() => markLoaded(photo.id)}
-                            draggable={false}
-                            onContextMenu={(e) => e.preventDefault()}
-                          />
+                          {photo.imageUrl || photo.thumbnailUrl ? (
+                            <img
+                              src={photo.imageUrl || photo.thumbnailUrl}
+                              alt={photo.title}
+                              loading="lazy"
+                              decoding="async"
+                              fetchPriority="low"
+                              className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 select-none ${loadedMap[photo.id] ? 'opacity-100' : 'opacity-0'}`}
+                              onLoad={() => markLoaded(photo.id)}
+                              onError={() => markLoaded(photo.id)}
+                              draggable={false}
+                              onContextMenu={(e) => e.preventDefault()}
+                            />
+                          ) : (
+                            <div className="w-full h-full bg-stone-900" />
+                          )}
                           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                             <div className="absolute bottom-0 left-0 right-0 p-3">
                               <h4 className="text-white text-xs font-medium mb-1 line-clamp-1">{photo.title}</h4>
@@ -590,18 +786,7 @@ export function Photography() {
             )}
           </div>
         )}
-        {!loading && viewMode === 'masonry' && hasMore ? (
-          <div className="flex justify-center mt-8">
-            <button
-              type="button"
-              onClick={loadMore}
-              className="px-4 py-2 text-xs font-mono border border-stone-700 text-stone-300 hover:text-white hover:border-stone-500 transition-colors"
-              disabled={loadingMore}
-            >
-              {loadingMore ? 'LOADING...' : 'LOAD MORE'}
-            </button>
-          </div>
-        ) : null}
+        {null}
       </section>
     </div>
   );
