@@ -1,4 +1,6 @@
-# PW Leo Portfolio
+# Leo's Personal Website Build
+
+Thanks for checking this out! Hope you have fun curating your personal portfolio. Feel free to reach out at liuruogu[at]ucla.edu
 
 Personal portfolio site built with React + TypeScript + Vite, backed by Supabase.
 
