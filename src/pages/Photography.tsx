@@ -313,6 +313,7 @@ export function Photography() {
         return true;
       })
     : [];
+  const activeLocation = hoveredLocation ?? selectedRegion;
 
   const shuffledMasonryPhotos = useMemo(
     () => seededShuffle(filteredPhotos, `masonry-${masonryShuffleSeed}`),
@@ -637,14 +638,20 @@ export function Photography() {
                       left: `${x}%`, 
                       top: `${y}%`,
                       transform: 'translate(-50%, -50%)',
-                      zIndex: hoveredLocation === loc.location ? 200 : 1
+                      zIndex: activeLocation === loc.location ? 400 : 1
                     }}
                   >
                     <button
-                      onClick={() => setSelectedRegion(loc.region)}
+                      onClick={() => {
+                        setHoveredLocation(loc.location);
+                        setSelectedRegion(loc.region);
+                      }}
                       onMouseEnter={() => setHoveredLocation(loc.location)}
-                      onMouseLeave={() => setHoveredLocation(null)}
-                      className={`group relative transition-opacity ${hoveredLocation && hoveredLocation !== loc.location ? 'opacity-35' : 'opacity-100'}`}
+                      onMouseLeave={() => {
+                        if (selectedRegion) return;
+                        setHoveredLocation(null);
+                      }}
+                      className={`group relative transition-opacity ${activeLocation && activeLocation !== loc.location ? 'opacity-35' : 'opacity-100'}`}
                       aria-label={`View photos from ${loc.region}`}
                     >
                       {/* Photo cluster */}
@@ -699,7 +706,7 @@ export function Photography() {
                       </div>
 
                       {/* Location label on hover */}
-                      <div className={`absolute -top-10 left-1/2 -translate-x-1/2 bg-black/90 text-white text-xs px-3 py-1.5 rounded-lg whitespace-nowrap transition-opacity pointer-events-none shadow-lg z-[240] ${hoveredLocation === loc.location ? 'opacity-100' : 'opacity-0'}`}>
+                      <div className={`absolute -top-10 left-1/2 -translate-x-1/2 bg-black/90 text-white text-xs px-3 py-1.5 rounded-lg whitespace-nowrap transition-opacity pointer-events-none shadow-lg z-[450] ${activeLocation === loc.location ? 'opacity-100' : 'opacity-0'}`}>
                         <div className="font-medium">{loc.location}</div>
                         <div className="text-stone-400 text-[10px]">{loc.region}</div>
                       </div>
