@@ -100,7 +100,7 @@ export function FineArts() {
     }
     let cancelled = false;
     const preload = async () => {
-      const entries = await Promise.all(
+      await Promise.all(
         fineArts.map(
           (artwork) =>
             new Promise<[string, number]>((resolve) => {
