@@ -1977,8 +1977,6 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
   const backfillThumbnails = async () => {
     if (backfillLoading) return;
     setBackfillLoading(true);
-    setBackfillError('');
-    setBackfillProgress({ processed: 0, total: 0 });
     try {
       const { data, error } = await withTimeout(
         supabase
@@ -1989,7 +1987,6 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
       );
       if (error) throw error;
       const items = (data ?? []).filter((row: any) => row.image_url);
-      setBackfillProgress({ processed: 0, total: items.length });
       if (items.length === 0) {
         setBackfillLoading(false);
         return;
@@ -2025,14 +2022,9 @@ function FineArtsEditor({ onSave }: { onSave: () => void }) {
           );
         }
 
-        setBackfillProgress((prev) =>
-          prev
-            ? { processed: Math.min(prev.processed + chunk.length, prev.total), total: prev.total }
-            : { processed: chunk.length, total: items.length }
-        );
       }
     } catch (err: any) {
-      setBackfillError(err?.message ?? String(err));
+      setError(err?.message ?? String(err));
     } finally {
       setBackfillLoading(false);
     }
@@ -2401,8 +2393,6 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
   const [fullFetchError, setFullFetchError] = useState('');
   const fullFetchInFlight = useRef(new Set<string>());
   const [backfillLoading, setBackfillLoading] = useState(false);
-  const [backfillError, setBackfillError] = useState('');
-  const [backfillProgress, setBackfillProgress] = useState<{ processed: number; total: number } | null>(null);
   const withTimeout = <T,>(promise: PromiseLike<T>, ms: number) =>
     new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Request timed out.')), ms);
@@ -3009,8 +2999,7 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
     const backfillThumbnails = async () => {
       if (backfillLoading) return;
       setBackfillLoading(true);
-      setBackfillError('');
-      setBackfillProgress({ processed: 0, total: 0 });
+      setError('');
       try {
         const { data, error } = await withTimeout(
           supabase
@@ -3021,11 +3010,10 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
         );
         if (error) throw error;
         const items = (data ?? []).filter((row: any) => row.image_url);
-        setBackfillProgress({ processed: 0, total: items.length });
-        if (items.length === 0) {
-          setBackfillLoading(false);
-          return;
-        }
+      if (items.length === 0) {
+        setBackfillLoading(false);
+        return;
+      }
 
         const chunkSize = 10;
         for (let i = 0; i < items.length; i += chunkSize) {
@@ -3057,18 +3045,13 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
             );
           }
 
-          setBackfillProgress((prev) =>
-            prev
-              ? { processed: Math.min(prev.processed + chunk.length, prev.total), total: prev.total }
-              : { processed: chunk.length, total: items.length }
-          );
-        }
-      } catch (err: any) {
-        setBackfillError(err?.message ?? String(err));
-      } finally {
-        setBackfillLoading(false);
       }
-    };
+    } catch (err: any) {
+      setError(err?.message ?? String(err));
+    } finally {
+      setBackfillLoading(false);
+    }
+  };
 
     useEffect(() => {
       const ids = photos
@@ -3240,16 +3223,6 @@ function PhotographyEditor({ onSave }: { onSave: () => void }) {
       {fullFetchError ? (
         <div className="mb-3 bg-yellow-100 border border-yellow-400 px-2 py-1 text-xs font-mono">
           WARNING: {fullFetchError}
-        </div>
-      ) : null}
-      {backfillError ? (
-        <div className="mb-3 bg-red-100 border border-red-400 px-2 py-1 text-xs font-mono">
-          BACKFILL ERROR: {backfillError}
-        </div>
-      ) : null}
-      {backfillProgress ? (
-        <div className="mb-3 bg-gray-100 border border-gray-400 px-2 py-1 text-xs font-mono">
-          BACKFILL: {backfillProgress.processed}/{backfillProgress.total}
         </div>
       ) : null}
 

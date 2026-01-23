@@ -115,7 +115,6 @@ export function FineArts() {
         )
       );
       if (cancelled) return;
-      setRatioMap(Object.fromEntries(entries));
       if (!initialLayoutReady) {
         setInitialLayoutReady(true);
       }
